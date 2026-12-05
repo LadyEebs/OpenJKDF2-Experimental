@@ -370,6 +370,23 @@ void sithRagdoll_Free(sithWorld *world)
     }
 }
 
+sithRagdollPart* sithRagdoll_GetPartForJointType(sithThing* pThing, uint32_t jointType)
+{
+	sithAnimclass* pAnimclass = pThing->animclass;
+	if (!pAnimclass || !pAnimclass->ragdoll || !pAnimclass->ragdoll->jointToBodypart || !pThing->rdthing.model3 || jointType >= JOINTTYPE_NUM_JOINTS)
+		return NULL;
+
+	int node = pAnimclass->bodypart_to_joint[jointType];
+	if (node < 0 || node >= pThing->rdthing.model3->numHierarchyNodes)
+		return NULL;
+
+	int part = pAnimclass->ragdoll->jointToBodypart[node];
+	if (part < 0 || part >= ARRAY_SIZE(pAnimclass->ragdoll->bodypart))
+		return NULL;
+
+	return &pAnimclass->ragdoll->bodypart[part];
+}
+
 void sithRagdoll_FreeInstance(sithThing* puppet)
 {
 	if (puppet->ragdoll)

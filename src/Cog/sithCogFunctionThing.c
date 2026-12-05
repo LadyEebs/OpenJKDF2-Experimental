@@ -15,6 +15,7 @@
 #include "Gameplay/sithTime.h"
 #include "Engine/sithAnimClass.h"
 #include "Engine/sithPhysics.h"
+#include "Modules/sith/Engine/sithRagdoll.h"
 //#include "Engine/rdSurface.h"
 #include "Dss/sithDSSThing.h"
 #include "Dss/sithDSSCog.h"
@@ -1785,8 +1786,12 @@ void sithCogFunctionThing_GetJointHealth(sithCog* ctx)
 		return;
 	}
 
-	// todo: fixme
-	float jointHealth = pThing->actorParams.maxHealth;// * pThing->animclass->bodypart[idx].health;
+	float jointHealth = pThing->actorParams.maxHealth;
+#ifdef PUPPET_PHYSICS
+	sithRagdollPart* pPart = sithRagdoll_GetPartForJointType(pThing, idx);
+	if (pPart)
+		jointHealth *= pPart->health;
+#endif
 	sithCogExec_PushFlex(ctx, jointHealth);
 }
 
@@ -1821,9 +1826,12 @@ void sithCogFunctionThing_GetJointDamageModifier(sithCog* ctx)
 		sithCogExec_PushFlex(ctx, 1.0f);
 		return;
 	}
-	// todo: fix me
+#ifdef PUPPET_PHYSICS
+	sithRagdollPart* pPart = sithRagdoll_GetPartForJointType(pThing, idx);
+	sithCogExec_PushFlex(ctx, pPart ? pPart->damage : 1.0f);
+#else
 	sithCogExec_PushFlex(ctx, 1.0f);
-	//sithCogExec_PushFlex(ctx, pThing->animclass->bodypart[idx].damage);
+#endif
 }
 
 void sithCogFunctionThing_DismemberJoint(sithCog* ctx)
