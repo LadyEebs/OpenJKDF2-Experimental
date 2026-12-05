@@ -684,7 +684,14 @@ void sithPuppet_sub_4E4A20(sithThing *thing, sithAnimclassEntry *animClass)
             if ( v5 >= 0 )
             {
                 if ( rdPup->tracks[v5].keyframe )
+				{
+#ifdef ANIM_BLEND_V2
+					rdPuppet_ReleaseTrack(rdPup, v5, 0.1f); // fade instead of pop
+#else
                     rdPuppet_ResetTrack(rdPup, v5);
+#endif
+				}
+
                 sithPup = thing->puppet;
                 sithPup->currentTrack = -1;
             }

@@ -3152,6 +3152,16 @@ typedef struct rdPuppet
     rdPuppetTrack tracks[4];
 } rdPuppet;
 
+#ifdef ANIM_BLEND_V2
+typedef struct rdPuppetBlendLayer
+{
+	int priority;
+	flex_t weight;
+	rdVector3 pos;
+	rdQuat rot;
+} rdPuppetBlendLayer;
+#endif
+
 typedef struct sithPlayerInfo
 {
 #ifndef DW_TYPES

@@ -5,8 +5,219 @@
 #include "General/stdMath.h"
 #include "Engine/rdroid.h"
 #include "Engine/rdThing.h"
+#include "Primitives/rdQuat.h"
 #include "stdPlatform.h"
 #include "jk.h"
+
+#ifdef ANIM_BLEND_V2
+void rdPuppet_ReleaseTrack(rdPuppet* puppet, int trackNum, flex_t fadeTime)
+{
+	if (trackNum < 0 || trackNum >= RDPUPPET_MAX_TRACKS)
+		return;
+
+	rdPuppetTrack* pTrack = &puppet->tracks[trackNum];
+	if (!pTrack->keyframe)
+		return;
+
+	if (pTrack->callback)
+		pTrack->callback(puppet->rdthing->parentSithThing, trackNum, 0);
+	pTrack->callback = NULL;
+
+	pTrack->status &= ~0x100;
+
+	// already invisible, just drop it
+	if (pTrack->playSpeed <= 0.0f)
+{
+		pTrack->status = 0;
+		pTrack->keyframe = NULL;
+		return;
+	}
+
+	rdPuppet_FadeOutTrack(puppet, trackNum, fadeTime);
+}
+
+static int rdPuppet_SampleTrackNode(rdPuppetTrack* pTrack, rdHierarchyNode* pNode, rdVector3* pOutPos, rdQuat* pOutRot)
+{
+	rdKeyframe* pKeyframe = pTrack->keyframe;
+	if (!pKeyframe || !pKeyframe->paJoints || !(pTrack->status & 2))
+		return 0;
+
+	uint32_t nodeIdx = pNode->idx;
+	if (nodeIdx >= pKeyframe->numJoints2)
+		return 0;
+
+	rdJoint* pJoint = &pKeyframe->paJoints[nodeIdx];
+	if (!pJoint->numAnimEntries || !pJoint->paAnimEntries)
+		return 0;
+
+	uint32_t entryIdx = pTrack->nodes[nodeIdx];
+	if (entryIdx >= pJoint->numAnimEntries)
+		entryIdx = pJoint->numAnimEntries - 1;
+
+	rdAnimEntry* pEntry = &pJoint->paAnimEntries[entryIdx];
+	flex_t dt = pTrack->field_120 - pEntry->frameNum;
+
+	rdVector_Copy3(pOutPos, &pEntry->pos);
+	if (pEntry->flags & 1)
+		rdVector_MultAcc3(pOutPos, &pEntry->vel, dt);
+
+	rdVector3 angles;
+	rdVector_Copy3(&angles, &pEntry->orientation);
+	if (pEntry->flags & 2)
+		rdVector_MultAcc3(&angles, &pEntry->angVel, dt);
+
+	rdVector_NormalizeAngleAcute3(&angles);
+
+	rdMatrix34 tmp;
+	rdMatrix_Build34(&tmp, &angles, pOutPos);
+	rdQuat_BuildFrom34(pOutRot, &tmp);
+
+	return 1;
+}
+
+static void rdPuppet_ClearLayer(rdPuppetBlendLayer* pLayer)
+{
+	pLayer->priority = 0;
+	pLayer->weight = 0.0f;
+	rdVector_Zero3(&pLayer->pos);
+	rdQuat_Set(&pLayer->rot, 0.0f, 0.0f, 0.0f, 0.0f);
+}
+
+static void rdPuppet_BlendLayer(rdPuppetBlendLayer* pHigh, rdPuppetBlendLayer* pLow, int priority, flex_t weight, const rdVector3* pPos, const rdQuat* pRot)
+{
+	if (priority == pHigh->priority)
+	{
+		rdVector_MultAcc3(&pHigh->pos, pPos, weight);
+		rdQuat_BlendAcc(&pHigh->rot, pRot, weight);
+		pHigh->weight += weight;
+	}
+	else if (priority > pHigh->priority)
+	{
+		*pLow = *pHigh;
+		rdPuppet_ClearLayer(pHigh);
+		pHigh->priority = priority;
+		rdVector_Scale3(&pHigh->pos, pPos, weight);
+		rdQuat_BlendAcc(&pHigh->rot, pRot, weight);
+		pHigh->weight = weight;
+	}
+	else if (priority == pLow->priority)
+	{
+		rdVector_MultAcc3(&pLow->pos, pPos, weight);
+		rdQuat_BlendAcc(&pLow->rot, pRot, weight);
+		pLow->weight += weight;
+	}
+	else if (priority > pLow->priority)
+	{
+		rdPuppet_ClearLayer(pLow);
+		pLow->priority = priority;
+		rdVector_Scale3(&pLow->pos, pPos, weight);
+		rdQuat_BlendAcc(&pLow->rot, pRot, weight);
+		pLow->weight = weight;
+	}
+}
+
+static void rdPuppet_NormalizeLayer(rdPuppetBlendLayer* pLayer)
+{
+	if (pLayer->weight > 1.0f)
+	{
+		flex_t inv = 1.0f / pLayer->weight;
+		rdVector_Scale3Acc(&pLayer->pos, inv);
+		rdQuat_Set(&pLayer->rot, pLayer->rot.x * inv, pLayer->rot.y * inv, pLayer->rot.z * inv, pLayer->rot.w * inv);
+		pLayer->weight = 1.0f;
+	}
+}
+
+static flex_t rdPuppet_EaseWeight(flex_t t)
+{
+	if (t <= 0.0f)
+		return 0.0f;
+
+	if (t >= 1.0f)
+		return 1.0f;
+
+	return t * t * (3.0f - 2.0f * t);
+}
+
+static void rdPuppet_BuildNodeMatrixV2(rdThing* thing, rdPuppet* puppet, int nodeIdx)
+{
+	rdHierarchyNode* pNode = &thing->model3->hierarchyNodes[nodeIdx];
+
+	rdPuppetBlendLayer high, low;
+	rdPuppet_ClearLayer(&high);
+	rdPuppet_ClearLayer(&low);
+
+	for (int j = 0; j < RDPUPPET_MAX_TRACKS; j++)
+	{
+		rdPuppetTrack* pTrack = &puppet->tracks[j];
+		if (!pTrack->keyframe)
+			continue;
+
+		int priority = (pTrack->keyframe->type & pNode->type) ? pTrack->highPri : pTrack->lowPri;
+		if (priority < low.priority || (priority < high.priority && high.weight >= 1.0f))
+			continue;
+
+		rdVector3 pos;
+		rdQuat rot;
+		if (!rdPuppet_SampleTrackNode(pTrack, pNode, &pos, &rot))
+			continue;
+
+		if (pTrack->playSpeed < 0.0f)
+			pTrack->playSpeed = 0.0f;
+
+		//flex_t weight = (pTrack->playSpeed > 1.0f) ? 1.0f : pTrack->playSpeed; // linear
+		flex_t weight = rdPuppet_EaseWeight(pTrack->playSpeed); // smooth ease
+		if (weight <= 0.0f)
+			continue;
+
+		rdPuppet_BlendLayer(&high, &low, priority, weight, &pos, &rot);
+	}
+
+	rdPuppet_NormalizeLayer(&high);
+	rdPuppet_NormalizeLayer(&low);
+
+	// high layer first, low layer fills in what's missing, and the rest pose fills the rest
+	rdVector3 finalPos;
+	rdQuat finalRot;
+	rdVector_Zero3(&finalPos);
+	rdQuat_Set(&finalRot, 0.0f, 0.0f, 0.0f, 0.0f);
+
+	flex_t remaining = 1.0f;
+	if (high.weight > 0.0f)
+	{
+		rdVector_Add3Acc(&finalPos, &high.pos);
+		rdQuat_BlendAcc(&finalRot, &high.rot, 1.0f);
+		remaining -= high.weight;
+	}
+
+	if (remaining > 0.0f && low.weight > 0.0f)
+	{
+		rdVector_MultAcc3(&finalPos, &low.pos, remaining);
+		rdQuat_BlendAcc(&finalRot, &low.rot, remaining);
+		remaining -= low.weight * remaining;
+	}
+
+	if (remaining > 0.0f)
+	{
+		rdQuat restRot;
+		rdQuat_BuildFrom34(&restRot, &pNode->posRotMatrix);
+		rdVector_MultAcc3(&finalPos, &pNode->pos, remaining);
+		rdQuat_BlendAcc(&finalRot, &restRot, remaining);
+	}
+	rdQuat_NormalizeAcc(&finalRot);
+
+	rdQuat_ToMatrixPos(&thing->hierarchyNodeMatrices[nodeIdx], &finalRot, &finalPos);
+
+#ifdef PUPPET_PHYSICS
+	rdVector3 finalAngles;
+	rdMatrix_ExtractAngles34(&thing->hierarchyNodeMatrices[nodeIdx], &finalAngles);
+	rdVector_Neg3(&thing->paHierarchyNodeVelocities[nodeIdx], &finalPos);
+	rdVector_Neg3(&thing->paHierarchyNodeAngularVelocities[nodeIdx], &finalAngles);
+#endif
+
+	if (!rdVector_IsZero3(&thing->hierarchyNodes2[nodeIdx]))
+		rdMatrix_PreRotate34(&thing->hierarchyNodeMatrices[nodeIdx], &thing->hierarchyNodes2[nodeIdx]);
+}
+#endif
 
 // Un-inlined: Clear track node flags with bounds check (added in Grim Fandango).
 static void rdPuppet_ClearTrackNodes(rdPuppet *puppet, int trackNum)
@@ -220,6 +431,18 @@ void rdPuppet_BuildJointMatrices(rdThing *thing, rdMatrix34 *matrix)
             v4->nodes[j] = v12;
         }
     }
+
+#ifdef ANIM_BLEND_V2
+	extern int jkPlayer_smoothAnims;
+	if (jkPlayer_smoothAnims)
+	{
+		for (int i = 0; i < model->numHierarchyNodes; i++)
+		{
+			rdPuppet_BuildNodeMatrixV2(thing, puppet, i);
+		}
+		goto accumulate_finalize;
+	}
+#endif
 
     for (v80 = 0; v80 < model->numHierarchyNodes; v80++)
     {
@@ -476,6 +699,28 @@ int rdPuppet_AddTrack(rdPuppet *puppet, rdKeyframe *keyframe, int lowPri, int hi
 
     if ( newTrackIdx >= 4 )
     {
+#ifdef ANIM_BLEND_V2
+		// take the one with the lowest contribution
+		int bestIdx = -1;
+		flex_t bestWeight = 2.0f;
+		for (int i = 0; i < RDPUPPET_MAX_TRACKS; i++)
+		{
+			rdPuppetTrack* pTrack = &puppet->tracks[i];
+			if (!(pTrack->status & 8) || (pTrack->status & 0x140))
+				continue;
+
+			if (pTrack->playSpeed < bestWeight)
+			{
+				bestWeight = pTrack->playSpeed;
+				bestIdx = i;
+			}
+		}
+
+		if (bestIdx < 0)
+			return -1;
+
+		newTrackIdx = bestIdx;
+#else
         newTrackIdx = 0;
         while ( (v4->status & 8) == 0 || (v4->status & 0x140) != 0 )
         {
@@ -484,6 +729,7 @@ int rdPuppet_AddTrack(rdPuppet *puppet, rdKeyframe *keyframe, int lowPri, int hi
             if ( newTrackIdx >= 4 )
                 return -1;
         }
+#endif
 
         if ( puppet->tracks[newTrackIdx].callback )
             puppet->tracks[newTrackIdx].callback(puppet->rdthing->parentSithThing, newTrackIdx, 0);

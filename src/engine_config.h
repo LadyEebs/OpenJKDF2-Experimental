@@ -38,6 +38,8 @@
 #define PUPPET_PHYSICS       // physics-based animations (ex. ragdolls) using puppet joints
 #define STATIC_JKL_EXT       // load extra .jkl files from resources on startup along side static.jkl
 
+#define ANIM_BLEND_V2		// quat based animation blending
+
 // Old render pipeline features
 //#define STENCIL_BUFFER       // mark the stencil buffer with dynamic/transparent stuff, so we can effectively cull things like decals
 //#define CLASSIC_EMISSIVE     // compute emissives using the same approach as stock JK with max(color, emissive), rather than adding it on top as bloom

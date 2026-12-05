@@ -107,6 +107,10 @@ flex_t jkPlayer_puppetAngBias = 0.001f;
 flex_t jkPlayer_puppetPosBias = 0.1f;
 flex_t jkPlayer_puppetFriction = 0.05f;
 #endif
+
+#ifdef ANIM_BLEND_V2
+int jkPlayer_smoothAnims = 1;
+#endif
 #endif
 
 #ifdef DYNAMIC_POV
@@ -282,6 +286,11 @@ void jkPlayer_StartupVars()
 	sithCvar_RegisterFlex("g_puppetPosBias", 0.5f, &jkPlayer_puppetPosBias, CVARFLAG_UPDATABLE_DEFAULT);
 	sithCvar_RegisterFlex("g_puppetFriction", 0.1f, &jkPlayer_puppetFriction, CVARFLAG_UPDATABLE_DEFAULT);
 #endif
+
+#ifdef ANIM_BLEND_V2
+	sithCvar_RegisterBool("g_smoothAnims", 1, &jkPlayer_smoothAnims, CVARFLAG_UPDATABLE_DEFAULT);
+#endif
+
     sithCvar_RegisterBool("hud_setCrosshairOnLightsaber", 1,                        &jkPlayer_setCrosshairOnLightsaber, CVARFLAG_LOCAL);
     sithCvar_RegisterBool("hud_setCrosshairOnFist",     1,                          &jkPlayer_setCrosshairOnFist,       CVARFLAG_LOCAL);
     sithCvar_RegisterBool("hud_disableWeaponWaggle",    0,                          &jkPlayer_bDisableWeaponWaggle,     CVARFLAG_LOCAL);
@@ -783,6 +792,10 @@ void jkPlayer_WriteConf(wchar_t *name)
 		stdJSON_SaveBool(ext_fpath, "ragdolls", jkPlayer_ragdolls);
 #endif
 
+#ifdef ANIM_BLEND_V2
+		stdJSON_SaveBool(ext_fpath, "smoothanims", jkPlayer_smoothAnims);
+#endif
+
 #if defined(SPHERE_AO) || defined(RENDER_DROID2)
 	stdJSON_SaveBool(ext_fpath, "shadows", jkPlayer_enableShadows);
 #endif
@@ -1043,6 +1056,11 @@ int jkPlayer_ReadConf(wchar_t *name)
 #ifdef PUPPET_PHYSICS
 		jkPlayer_ragdolls = stdJSON_GetInt(ext_fpath, "ragdolls", jkPlayer_ragdolls);
 #endif
+
+#ifdef ANIM_BLEND_V2
+		jkPlayer_smoothAnims = stdJSON_GetInt(ext_fpath, "smoothanims", jkPlayer_smoothAnims);
+#endif
+
 #ifdef DYNAMIC_POV
 		jkPlayer_aimLock = stdJSON_GetFloat(ext_fpath, "aimLock", jkPlayer_aimLock);
 #endif

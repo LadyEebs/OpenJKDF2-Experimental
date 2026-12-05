@@ -220,6 +220,10 @@ extern flex_t jkPlayer_puppetPosBias;
 extern flex_t jkPlayer_puppetFriction;
 #endif
 
+#ifdef ANIM_BLEND_V2
+extern int jkPlayer_smoothAnims;
+#endif
+
 extern int jkPlayer_bEnableEmissiveTextures;
 extern int jkPlayer_bEnableClassicLighting;
 

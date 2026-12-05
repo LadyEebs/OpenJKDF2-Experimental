@@ -43,6 +43,10 @@ int rdPuppet_PlayTrack(rdPuppet *puppet, int trackNum);
 void rdPuppet_unk(rdPuppet *puppet, int trackNum);
 int rdPuppet_RemoveTrack(rdPuppet *puppet, rdThing *rdthing);
 
+#ifdef ANIM_BLEND_V2
+void rdPuppet_ReleaseTrack(rdPuppet* puppet, int trackNum, flex_t fadeTime);
+#endif
+
 //static void (*rdPuppet_unk)(rdPuppet *a1, int a2) = (void*)rdPuppet_unk_ADDR;
 //static int (*rdPuppet_AddTrack)(rdPuppet *puppet, rdKeyframe *keyframe, int a3, int a4) = (void*)rdPuppet_AddTrack_ADDR;
 //static void (*rdPuppet_SetCallback)(rdPuppet *a1, int trackNum, int callback) = (void*)rdPuppet_SetCallback_ADDR;
