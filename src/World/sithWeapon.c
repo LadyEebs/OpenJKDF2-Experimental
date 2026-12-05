@@ -1527,7 +1527,7 @@ sithThing* sithWeapon_FireProjectile(sithThing *pSender, sithThing *pProjectileT
 	else
 		rdMatrix_Copy34(&projectileLookat, &senderLookat);
 
-	if (rdVector_IsZero3(pAimError) )
+	if (rdVector_IsNotZero3(pAimError) )
 		rdMatrix_PreRotate34(&projectileLookat, pAimError);
 
 	float fireRateDeltaTime = 0.0f;
