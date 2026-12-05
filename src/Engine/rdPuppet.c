@@ -249,7 +249,7 @@ void rdPuppet_BuildJointMatrices(rdThing *thing, rdMatrix34 *matrix)
             }
             
             v18 = (v17->type & nodeIter->type) ? trackIter->highPri : trackIter->lowPri;
-            if (!trackIter->status & 2) {
+            if (!(trackIter->status & 2)) {
                 continue;
             }
             
