@@ -5,7 +5,9 @@
 #include "General/stdMath.h"
 #include "Primitives/rdMath.h"
 
-void rdQuat_Set(rdQuat* out, float x, float y, float z, float w)
+#define RDQUAT_EPSILON (0.000001f)
+
+void rdQuat_Set(rdQuat* out, flex_t x, flex_t y, flex_t z, flex_t w)
 {
 	out->x = x;
 	out->y = y;
@@ -13,9 +15,14 @@ void rdQuat_Set(rdQuat* out, float x, float y, float z, float w)
 	out->w = w;
 }
 
-void rdQuat_BuildFromAxisAngle(rdQuat* out, rdVector3* axis, float angle)
+void rdQuat_Identity(rdQuat* out)
 {
-	float s, c;
+	rdQuat_Set(out, 0.0f, 0.0f, 0.0f, 1.0f);
+}
+
+void rdQuat_BuildFromAxisAngle(rdQuat* out, rdVector3* axis, flex_t angle)
+{
+	flex_t s, c;
 	stdMath_SinCos(angle * 0.5f, &s, &c);
 	out->w = c;
 	out->x = axis->x * s;
@@ -23,178 +30,127 @@ void rdQuat_BuildFromAxisAngle(rdQuat* out, rdVector3* axis, float angle)
 	out->z = axis->z * s;
 }
 
-void rdQuat_BuildFromVector(rdQuat* out, rdVector3* axis)
+void rdQuat_BuildFromAngles(rdQuat* out, rdVector3* angles)
 {
-	rdQuat q0, q1, q2;
-	rdQuat_BuildFromAxisAngle(&q0, &rdroid_zVector3, axis->y);
-	rdQuat_BuildFromAxisAngle(&q1, &rdroid_xVector3, axis->x);
-	rdQuat_BuildFromAxisAngle(&q2, &rdroid_yVector3, axis->z);
-	rdQuat_Mul(out, &q0, &q1);
-	rdQuat_MulAcc(out, &q2);
+	rdMatrix34 tmp;
+	rdMatrix_BuildRotate34(&tmp, angles);
+	rdQuat_BuildFrom34(out, &tmp);
 }
 
 void rdQuat_BuildFrom34(rdQuat* out, const rdMatrix34* matrix)
 {
-	float trace = matrix->rvec.x + matrix->lvec.y + matrix->uvec.z;
+	flex_t m00 = matrix->rvec.x, m01 = matrix->lvec.x, m02 = matrix->uvec.x;
+	flex_t m10 = matrix->rvec.y, m11 = matrix->lvec.y, m12 = matrix->uvec.y;
+	flex_t m20 = matrix->rvec.z, m21 = matrix->lvec.z, m22 = matrix->uvec.z;
+	flex_t trace = m00 + m11 + m22;
+	flex_t s;
+
 	if (trace > 0.0f)
 	{
-		float s = 0.5f / sqrtf(trace + 1.0f);
-		out->w = 0.25f / s;
-		out->x = (matrix->uvec.y - matrix->lvec.z) * s;
-		out->y = (matrix->rvec.z - matrix->uvec.x) * s;
-		out->z = (matrix->lvec.x - matrix->rvec.y) * s;
+		s = sqrtf(trace + 1.0f) * 2.0f;
+		out->w = 0.25f * s;
+		out->x = (m21 - m12) / s;
+		out->y = (m02 - m20) / s;
+		out->z = (m10 - m01) / s;
+	}
+	else if (m00 > m11 && m00 > m22)
+	{
+		s = sqrtf(1.0f + m00 - m11 - m22) * 2.0f;
+		out->w = (m21 - m12) / s;
+		out->x = 0.25f * s;
+		out->y = (m01 + m10) / s;
+		out->z = (m02 + m20) / s;
+	}
+	else if (m11 > m22)
+	{
+		s = sqrtf(1.0f + m11 - m00 - m22) * 2.0f;
+		out->w = (m02 - m20) / s;
+		out->x = (m01 + m10) / s;
+		out->y = 0.25f * s;
+		out->z = (m12 + m21) / s;
 	}
 	else
 	{
-		if (matrix->rvec.x > matrix->lvec.y && matrix->rvec.x > matrix->uvec.z)
-		{
-			float s = 2.0f * sqrtf(1.0f + matrix->rvec.x - matrix->lvec.y - matrix->uvec.z);
-			out->w = (matrix->uvec.y - matrix->lvec.z) / s;
-			out->x = 0.25f * s;
-			out->y = (matrix->rvec.y + matrix->lvec.x) / s;
-			out->z = (matrix->rvec.z + matrix->uvec.x) / s;
-		}
-		else if (matrix->lvec.y > matrix->uvec.z)
-		{
-			float s = 2.0f * sqrtf(1.0f + matrix->lvec.y - matrix->rvec.x - matrix->uvec.z);
-			out->w = (matrix->rvec.z - matrix->uvec.x) / s;
-			out->x = (matrix->rvec.y + matrix->lvec.x) / s;
-			out->y = 0.25f * s;
-			out->z = (matrix->lvec.z + matrix->uvec.y) / s;
-		}
-		else
-		{
-			float s = 2.0f * sqrtf(1.0f + matrix->uvec.z - matrix->rvec.x - matrix->lvec.y);
-			out->w = (matrix->lvec.x - matrix->rvec.y) / s;
-			out->x = (matrix->rvec.z + matrix->uvec.x) / s;
-			out->y = (matrix->lvec.z + matrix->uvec.y) / s;
-			out->z = 0.25f * s;
-		}
+		s = sqrtf(1.0f + m22 - m00 - m11) * 2.0f;
+		out->w = (m10 - m01) / s;
+		out->x = (m02 + m20) / s;
+		out->y = (m12 + m21) / s;
+		out->z = 0.25f * s;
 	}
+	rdQuat_NormalizeAcc(out);
 }
 
-void rdQuat_BuildFromVectors(rdQuat* out, const rdVector3* v1, const rdVector3* v2)
+void rdQuat_BuildFromVectors(rdQuat* out, const rdVector3* from, const rdVector3* to)
 {
-	rdVector3 cross;
-	rdVector_Cross3(&cross, v2, v1);
-	
-	float dot = rdVector_Dot3(v1, v2);
-	float s = sqrt((1.0f + dot) * 2.0f);
-	
-	out->w = s * 0.5f;
-	out->x = cross.x / s;
-	out->y = cross.y / s;
-	out->z = cross.z / s;
+	rdVector3 a, b, cross;
+	rdVector_Normalize3(&a, from);
+	rdVector_Normalize3(&b, to);
+
+	flex_t dot = rdVector_Dot3(&a, &b);
+	if (dot < -1.0f + RDQUAT_EPSILON)
+	{
+		// 180 degrees around any perpendicular axis
+		rdVector_Cross3(&cross, &rdroid_xVector3, &a);
+		if (rdVector_Len3(&cross) < RDQUAT_EPSILON)
+			rdVector_Cross3(&cross, &rdroid_yVector3, &a);
+		rdVector_Normalize3Acc(&cross);
+		rdQuat_Set(out, cross.x, cross.y, cross.z, 0.0f);
+		return;
+	}
+
+	rdVector_Cross3(&cross, &a, &b);
+	rdQuat_Set(out, cross.x, cross.y, cross.z, 1.0f + dot);
+	rdQuat_NormalizeAcc(out);
 }
 
-void rdQuat_BuildFromAngles(rdQuat* q, const rdVector3* angles)
-{
-	float sp, cp;
-	stdMath_SinCos(angles->x * 0.5f, &sp, &cp);
-
-	float sy, cy;
-	stdMath_SinCos(angles->y * 0.5f, &sy, &cy);
-
-	float sr, cr;
-	stdMath_SinCos(angles->z * 0.5f, &sr, &cr);
-
-	q->w = cy * cr * cp + sy * sr * sp;
-	q->x = cy * sr * cp - sy * cr * sp;
-	q->y = cy * cr * sp + sy * sr * cp;
-	q->z = sy * cr * cp - cy * sr * sp;
-	
-	return q;
-}
 
 void rdQuat_ExtractAxisAngle(rdQuat* q, rdVector3* axis, float* angle)
 {
-	*angle = 2.0f * (90.0f - stdMath_ArcSin3(q->w));
+	flex_t w = stdMath_Clamp(q->w, -1.0f, 1.0f);
+	flex_t s = sqrtf(1.0f - w * w); // sin(angle / 2)
 
-	float s, c;
-	stdMath_SinCos(*angle * 0.5f, &s, &c);
-
-	float omega = *angle / s;
-	axis->x = q->x * omega;
-	axis->y = q->y * omega;
-	axis->z = q->z * omega;
+	*angle = 2.0f * (90.0f - stdMath_ArcSin3(w)); // 2 * acos(w), degrees
+	if (s < RDQUAT_EPSILON)
+	{
+		rdVector_Copy3(axis, &rdroid_zVector3);
+		*angle = 0.0f;
+		return;
+	}
+	axis->x = q->x / s;
+	axis->y = q->y / s;
+	axis->z = q->z / s;
 }
 
 void rdQuat_ExtractAngles(rdQuat* q, rdVector3* angles)
 {
-	// Pitch (x-axis rotation)
-	float sinr_cosp = 2 * (q->w * q->x + q->y * q->z);
-	float cosr_cosp = 1 - 2 * (q->x * q->x + q->y * q->y);
-	
-	angles->x = stdMath_ArcTan3(sinr_cosp, cosr_cosp);
-	
-	// Roll (y-axis rotation)
-	float sinp = 2 * (q->w * q->y - q->z * q->x);
-	if (fabs(sinp) >= 1)
-		angles->z = copysign(M_PI / 2, sinp);
-	// use 90 degrees if out of range
-	else
-		angles->z = stdMath_ArcSin3(sinp);
-	
-	// Yaw (z-axis rotation)
-	float siny_cosp = 2 * (q->w * q->z + q->x * q->y);
-	float cosy_cosp = 1 - 2 * (q->y * q->y + q->z * q->z);
-	
-	angles->y = stdMath_ArcTan3(siny_cosp, cosy_cosp);
-
-//	angles->y = stdMath_ArcTan3(2.0f * (q->w * q->y + q->x * q->z), 1.0f - 2.0f * (q->y * q->y + q->x * q->x)); // Yaw
-//	angles->x = stdMath_ArcSin3(2.0f * (q->w * q->x - q->z * q->y)); // Pitch
-//	angles->z = stdMath_ArcTan3(2.0f * (q->w * q->z + q->x * q->y), 1.0f - 2.0f * (q->z * q->z + q->x * q->x)); // Roll
-//
-//	//angles->x = stdMath_ArcTan3(2.0f * (q->w * q->x + q->y * q->z), 1.0f - 2.0f * (q->x * q->x + q->y * q->y));
-//	//angles->y = stdMath_ArcTan3(2.0f * (q->w * q->z + q->x * q->y), 1.0f - 2.0f * (q->y * q->y + q->z * q->z));
-//	//angles->z = stdMath_ArcSin3(2.0f * (q->w * q->y - q->z * q->x));
+	rdMatrix34 tmp;
+	rdQuat_ToMatrix(&tmp, q);
+	rdMatrix_ExtractAngles34(&tmp, angles);
 }
 
 void rdQuat_Mul(rdQuat* out, rdQuat* qa, rdQuat* qb)
 {
-	out->w = qa->w * qb->w - qa->x * qb->x - qa->y * qb->y - qa->z * qb->z;
-	out->x = qa->w * qb->x + qa->x * qb->w + qa->y * qb->z - qa->z * qb->y;
-	out->y = qa->w * qb->y - qa->x * qb->z + qa->y * qb->w + qa->z * qb->x;
-	out->z = qa->w * qb->z + qa->x * qb->y - qa->y * qb->x + qa->z * qb->w;
-
-//	rdVector3 v1;
-//	v1.x = qa->x;
-//	v1.y = qa->y;
-//	v1.z = qa->z;
-//
-//	rdVector3 v2;
-//	v2.x = qb->x;
-//	v2.y = qb->y;
-//	v2.z = qb->z;
-//
-//	out->w = qa->w * qb->w - rdVector_Dot3(&v1, &v2);
-//
-//	rdVector3 vp;
-//	rdVector_Cross3(&vp, &v1, &v2);
-//
-//	out->x = v2.x * qa->w + v1.x * qa->w - vp.x;
-//	out->y = v2.y * qa->w + v1.y * qa->w - vp.y;
-//	out->z = v2.z * qa->w + v1.z * qa->w - vp.z;
+	rdQuat r;
+	r.w = qa->w * qb->w - qa->x * qb->x - qa->y * qb->y - qa->z * qb->z;
+	r.x = qa->w * qb->x + qa->x * qb->w + qa->y * qb->z - qa->z * qb->y;
+	r.y = qa->w * qb->y - qa->x * qb->z + qa->y * qb->w + qa->z * qb->x;
+	r.z = qa->w * qb->z + qa->x * qb->y - qa->y * qb->x + qa->z * qb->w;
+	*out = r;
 }
 
 void rdQuat_MulAcc(rdQuat* qa, rdQuat* qb)
 {
-	//rdQuat tmp = *qa;
-	//rdQuat_Mul(qa, &tmp, qb);
-
-	rdVector3 vp;
-	vp.x = qb->x * qa->w + qa->x * qb->w - (qa->y * qb->z - qa->z * qb->y);
-	vp.y = qb->y * qa->w + qa->y * qb->w - (qa->z * qb->x - qa->x * qb->z);
-	vp.z = qb->z * qa->w + qa->z * qb->w - (qa->x * qb->y - qa->y * qb->x);
-	qa->w = qa->w * qb->w - (qa->x * qb->x + qa->y * qb->y + qa->z * qb->z);
-	qa->x = vp.x;
-	qa->y = vp.y;
-	qa->z = vp.z;
+	rdQuat_Mul(qa, qa, qb);
 }
 
-float rdQuat_LenSq(rdQuat* q)
+flex_t rdQuat_Dot(const rdQuat* qa, const rdQuat* qb)
 {
-	return q->x * q->x + q->y * q->y + q->z * q->z + q->w * q->w;
+	return qa->x * qb->x + qa->y * qb->y + qa->z * qb->z + qa->w * qb->w;
+}
+
+flex_t rdQuat_LenSq(const rdQuat* q)
+{
+	return rdQuat_Dot(q, q);
 }
 
 void rdQuat_Conjugate(rdQuat* out, const rdQuat* q)
@@ -214,117 +170,69 @@ void rdQuat_ConjugateAcc(rdQuat* q)
 
 void rdQuat_TransformVector(rdVector3* out, const rdQuat* q, const rdVector3* v)
 {
-	rdQuat vq;
-	rdQuat_Set(&vq, v->x, v->y, v->z, 0.0f);
+	rdVector3 qv, t, c;
+	rdVector_Set3(&qv, q->x, q->y, q->z);
 
-	rdQuat qh;
-	rdQuat_Conjugate(&qh, q);
+	// t = 2 * cross(qv, v);
+	// out = v + w * t + cross(qv, t)
+	rdVector_Cross3(&t, &qv, v);
+	rdVector_Scale3Acc(&t, 2.0f);
+	rdVector_Cross3(&c, &qv, &t);
 
-	rdQuat r;
-	rdQuat_Mul(&r, q, &vq);
-	rdQuat_MulAcc(&r, &qh);
-
-	float len = rdQuat_LenSq(q);
-	out->x = r.x / len;
-	out->y = r.y / len;
-	out->z = r.z / len;
+	rdVector3 r = *v;
+	rdVector_MultAcc3(&r, &t, q->w);
+	rdVector_Add3Acc(&r, &c);
+	*out = r;
 }
 
 void rdQuat_ToMatrix(rdMatrix34* out, const rdQuat* q)
 {
-	float sqw = q->w * q->w;
-	float sqx = q->x * q->x;
-	float sqy = q->y * q->y;
-	float sqz = q->z * q->z;
+	flex_t lenSq = rdQuat_LenSq(q);
+	flex_t s = (lenSq > RDQUAT_EPSILON) ? 2.0f / lenSq : 0.0f;
 
-	float invs = 1.0f / (sqx + sqy + sqz + sqw);
+	flex_t xx = q->x * q->x * s, yy = q->y * q->y * s, zz = q->z * q->z * s;
+	flex_t xy = q->x * q->y * s, xz = q->x * q->z * s, yz = q->y * q->z * s;
+	flex_t wx = q->w * q->x * s, wy = q->w * q->y * s, wz = q->w * q->z * s;
 
-	float xy = q->x * q->y;
-	float zw = q->z * q->w;
+	out->rvec.x = 1.0f - (yy + zz);
+	out->rvec.y = xy + wz;
+	out->rvec.z = xz - wy;
 
-	float m00 = (sqx - sqy - sqz + sqw) * invs;
-	float m11 = (-sqx + sqy - sqz + sqw) * invs;
-	float m22 = (-sqx - sqy + sqz + sqw) * invs;
+	out->lvec.x = xy - wz;
+	out->lvec.y = 1.0f - (xx + zz);
+	out->lvec.z = yz + wx;
 
-	float m10 = 2.0f * (xy + zw) * invs;
-	float m01 = 2.0f * (xy - zw) * invs;
+	out->uvec.x = xz + wy;
+	out->uvec.y = yz - wx;
+	out->uvec.z = 1.0f - (xx + yy);
 
-	float xz = q->x * q->z;
-	float yw = q->y * q->w;
+	rdVector_Zero3(&out->scale);
+}
 
-	float m20 = 2.0f * (xz - yw) * invs;
-	float m02 = 2.0f * (xz + yw) * invs;
-
-	float yz = q->y * q->z;
-	float xw = q->x * q->w;
-
-	float m21 = 2.0f * (yz + xw) * invs;
-	float m12 = 2.0f * (yz - xw) * invs;
-
-	out->rvec.x = m00;
-	out->rvec.y = m01;
-	out->rvec.z = m02;
-
-	out->lvec.x = m10;
-	out->lvec.y = m11;
-	out->lvec.z = m12;
-
-	out->uvec.x = m20;
-	out->uvec.y = m21;
-	out->uvec.z = m22;
-
-	out->scale.x = out->scale.y = out->scale.z = 0.0f;
+void rdQuat_ToMatrixPos(rdMatrix34* out, const rdQuat* q, const rdVector3* pos)
+{
+	rdQuat_ToMatrix(out, q);
+	rdVector_Copy3(&out->scale, pos);
 }
 
 void rdQuat_Slerp(rdQuat* out, const rdQuat* qa, const rdQuat* qb, const float c)
 {
-	//float dot = qa->x * qb->x + qa->y * qb->y + qa->z * qb->z + qa->w * qb->w;
-	//float theta = acosf(dot);
-	//float sinTheta = sinf(theta);
-	//if (sinTheta > 0.001f)
-	//{
-	//	float invSinTheta = 1.0f / sinTheta;
-	//	float scale1 = sinf((1.0f - c) * theta) * invSinTheta;
-	//	float scale2 = sinf(c * theta) * invSinTheta;
-	//	
-	//	out->x = scale1 * qa->x + scale2 * qb->x;
-	//	out->y = scale1 * qa->y + scale2 * qb->y;
-	//	out->z = scale1 * qa->z + scale2 * qb->z;
-	//	out->w = scale1 * qa->w + scale2 * qb->w;
-	//}
-	//else
-	//{
-	//	// If the quaternions are very close, use linear interpolation
-	//	out->x = qa->x * (1.0f - c) + qb->x * c;
-	//	out->y = qa->y * (1.0f - c) + qb->y * c;
-	//	out->z = qa->z * (1.0f - c) + qb->z * c;
-	//	out->w = qa->w * (1.0f - c) + qb->w * c;
-	//}
-
-	float comega = qa->x * qb->x + qa->y * qb->y + qa->z * qb->z + qa->w * qb->w;
-
-	rdQuat q2;	
+	flex_t comega = rdQuat_Dot(qa, qb);
+	rdQuat q2 = *qb;
 	if (comega < 0.0f)
 	{
 		comega = -comega;
-		q2.x = -qb->x;
-		q2.y = -qb->y;
-		q2.z = -qb->z;
-		q2.w = -qb->w;
-	}
-	else
-	{
-		q2 = *qb;
+		rdQuat_Set(&q2, -qb->x, -qb->y, -qb->z, -qb->w);
 	}
 
-	float k1, k2;
-	if (1.0f - comega > 0.000001f)
+	flex_t k1, k2;
+	if (1.0f - comega > RDQUAT_EPSILON)
 	{
-		// fixme: use stdMath stuff
-		float omega = acos(comega);
-		float sinfomega = sin(omega);
-		k1 = sin((1 - c) * omega) / sinfomega;
-		k2 = sin(c * omega) / sinfomega;
+		// todo: use stdMath_SinCos?
+		flex_t omega = acosf(comega);
+		flex_t invSin = 1.0f / sinf(omega);
+		k1 = sinf((1.0f - c) * omega) * invSin;
+		k2 = sinf(c * omega) * invSin;
 	}
 	else
 	{
@@ -338,18 +246,49 @@ void rdQuat_Slerp(rdQuat* out, const rdQuat* qa, const rdQuat* qb, const float c
 	out->w = qa->w * k1 + q2.w * k2;
 }
 
-void rdQuat_NormalizeAcc(rdQuat* q)
+void rdQuat_Nlerp(rdQuat* out, const rdQuat* qa, const rdQuat* qb, const flex_t c)
 {
-	float length = sqrtf(q->w * q->w + q->x * q->x + q->y * q->y + q->z * q->z);
-	q->w /= length;
-	q->x /= length;
-	q->y /= length;
-	q->z /= length;
+	rdQuat r = *qa;
+	rdQuat_Set(&r, r.x * (1.0f - c), r.y * (1.0f - c), r.z * (1.0f - c), r.w * (1.0f - c));
+	rdQuat_BlendAcc(&r, qb, c);
+	rdQuat_NormalizeAcc(&r);
+	*out = r;
+}
+
+void rdQuat_BlendAcc(rdQuat* acc, const rdQuat* q, flex_t weight)
+{
+	if (rdQuat_Dot(acc, q) < 0.0f)
+		weight = -weight;
+	acc->x += q->x * weight;
+	acc->y += q->y * weight;
+	acc->z += q->z * weight;
+	acc->w += q->w * weight;
+}
+
+flex_t rdQuat_NormalizeAcc(rdQuat* q)
+{
+	flex_t len = sqrtf(rdQuat_LenSq(q));
+	if (len < RDQUAT_EPSILON)
+	{
+		rdQuat_Identity(q);
+		return 0.0f;
+	}
+	flex_t inv = 1.0f / len;
+	q->x *= inv;
+	q->y *= inv;
+	q->z *= inv;
+	q->w *= inv;
+	return len;
 }
 
 void rdQuat_Inverse(rdQuat* out, const rdQuat* q)
 {
-	float norm = q->w * q->w + q->x * q->x + q->y * q->y + q->z * q->z;
+	flex_t norm = rdQuat_LenSq(q);
+	if (norm < RDQUAT_EPSILON)
+	{
+		rdQuat_Identity(out);
+		return;
+	}
 	out->w = q->w / norm;
 	out->x = -q->x / norm;
 	out->y = -q->y / norm;
