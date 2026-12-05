@@ -2075,9 +2075,9 @@ void sithRender_DrawSurface(sithSurface* surface)
 			texMode = RD_TEXTUREMODE_PERSPECTIVE;
 			//rdSetLightMode(RD_LIGHTMODE_FULLYLIT);//SPECULAR);
 			rdTexGen(RD_TEXGEN_WATER);
-			if (surface->adjoin && (surface->adjoin->sector->flags & SITH_SECTOR_UNDERWATER))
-				rdTexGenParams(surface->adjoin->sector->tint.x, surface->adjoin->sector->tint.y, surface->adjoin->sector->tint.z, sithTime_curSeconds);
-			else
+			//if (surface->adjoin && (surface->adjoin->sector->flags & SITH_SECTOR_UNDERWATER))
+			//	rdTexGenParams(surface->adjoin->sector->tint.x, surface->adjoin->sector->tint.y, surface->adjoin->sector->tint.z, sithTime_curSeconds);
+			//else
 				rdTexGenParams(0, 0, 0, sithTime_curSeconds);
 
 			// surface scroll currently causes popping when it loops
@@ -2142,8 +2142,8 @@ void sithRender_DrawSurface(sithSurface* surface)
 		//tint = surface->parent_sector->tint;
 	}
 
-	if (surface->parent_sector->flags & SITH_SECTOR_UNDERWATER)
-		tint = surface->parent_sector->tint;
+	//if (surface->parent_sector->flags & SITH_SECTOR_UNDERWATER)
+	//	tint = surface->parent_sector->tint;
 
 	rdVector3 cmpTint = surface->parent_sector->colormap->tint;
 
