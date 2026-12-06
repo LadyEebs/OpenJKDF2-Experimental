@@ -159,6 +159,7 @@ MATH_FUNC rdVector3 rdVector_Min3(rdVector3* a, rdVector3* b);
 MATH_FUNC rdVector3 rdVector_Max3(rdVector3* a, rdVector3* b);
 MATH_FUNC rdVector3* rdVector_Min3Acc(rdVector3* out, rdVector3* in);
 MATH_FUNC rdVector3* rdVector_Max3Acc(rdVector3* out, rdVector3* in);
+MATH_FUNC flex_t rdVector_AngleBetween(const rdVector3* a, const rdVector3* b);
 
 #ifdef __cplusplus
 }

@@ -885,3 +885,10 @@ rdVector3* rdVector_Max3Acc(rdVector3* out, rdVector3* in)
 	out->z = stdMath_Max(out->z, in->z);
 	return out;
 }
+
+flex_t rdVector_AngleBetween(const rdVector3* a, const rdVector3* b)
+{
+	flex_t d = rdVector_Dot3(a, b) / (rdVector_Len3(a) * rdVector_Len3(b) + 0.00001f);
+	d = stdMath_Clamp(d, -1.0f, 1.0f);
+	return acosf(d);
+}
