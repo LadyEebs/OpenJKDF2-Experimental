@@ -47,6 +47,12 @@ int rdPuppet_RemoveTrack(rdPuppet *puppet, rdThing *rdthing);
 void rdPuppet_ReleaseTrack(rdPuppet* puppet, int trackNum, flex_t fadeTime);
 #endif
 
+#ifdef PUPPET_PHYSICS
+// called after world-space joint matrices are built (foot IK etc.)
+typedef void (*rdPuppet_PostBuildFn_t)(rdThing* pThing);
+extern rdPuppet_PostBuildFn_t rdPuppet_pPostBuildFn;
+#endif
+
 //static void (*rdPuppet_unk)(rdPuppet *a1, int a2) = (void*)rdPuppet_unk_ADDR;
 //static int (*rdPuppet_AddTrack)(rdPuppet *puppet, rdKeyframe *keyframe, int a3, int a4) = (void*)rdPuppet_AddTrack_ADDR;
 //static void (*rdPuppet_SetCallback)(rdPuppet *a1, int trackNum, int callback) = (void*)rdPuppet_SetCallback_ADDR;

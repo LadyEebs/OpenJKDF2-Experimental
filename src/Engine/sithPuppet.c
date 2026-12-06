@@ -23,7 +23,236 @@
 #include "General/stdFont.h"
 #include "General/stdString.h"
 
+#include "Primitives/rdQuat.h"
 #include <math.h>
+
+#ifdef PUPPET_PHYSICS
+#include "Modules/sith/Engine/sithRagdoll.h"
+
+#define FOOTIK_MAX_OFFSET (0.12f) // roughly player height (not sure if insert offset or physics height are reliable for this)
+
+static void sithPuppet_GetJointPos(rdThing* pThing, int nodeIdx, rdVector3* pOut)
+{
+	rdVector3 negPivot;
+	rdVector_Neg3(&negPivot, &pThing->model3->hierarchyNodes[nodeIdx].pivot);
+	rdMatrix_TransformPoint34(pOut, &negPivot, &pThing->hierarchyNodeMatrices[nodeIdx]);
+}
+
+static void sithPuppet_RotateSubtree(rdThing* pThing, rdHierarchyNode* pNode, const rdVector3* pCenter, rdQuat* pRotation)
+{
+	rdMatrix34* pMatrix = &pThing->hierarchyNodeMatrices[pNode->idx];
+
+	// build the quats
+	rdQuat orient, rotated;
+	rdQuat_BuildFrom34(&orient, pMatrix);
+	rdQuat_Mul(&rotated, pRotation, &orient);
+	rdQuat_NormalizeAcc(&rotated);
+
+	// compute the new position
+	rdVector3 rel, pos;
+	rdVector_Sub3(&rel, &pMatrix->scale, pCenter);
+	rdQuat_TransformVector(&pos, pRotation, &rel);
+	rdVector_Add3Acc(&pos, pCenter);
+
+	rdQuat_ToMatrixPos(pMatrix, &rotated, &pos);
+
+	// recurse to children
+	rdHierarchyNode* pChild = pNode->child;
+	for (int i = 0; i < pNode->numChildren && pChild; i++)
+	{
+		sithPuppet_RotateSubtree(pThing, pChild, pCenter, pRotation);
+		pChild = pChild->nextSibling;
+	}
+}
+
+static flex_t sithPuppet_TraceGround(sithSector* pSector, sithThing* pThing, const rdVector3* pStart, const rdVector3* pDown, flex_t maxDist, rdVector3* pOutNormal)
+{
+	flex_t best = -1.0f;
+	sithCollision_SearchRadiusForThings(pSector, pThing, pStart, pDown, maxDist, 0.0f, SITH_RAYCAST_IGNORE_THINGS);
+	for (sithCollisionSearchEntry* pEntry = sithCollision_NextSearchResult(); pEntry; pEntry = sithCollision_NextSearchResult())
+	{
+		if (!(pEntry->hitType & SITHCOLLISION_WORLD))
+			continue;
+
+		if (best < 0.0f || pEntry->distance < best)
+		{
+			best = pEntry->distance;
+			if (pOutNormal)
+				rdVector_Copy3(pOutNormal, &pEntry->hitNorm);
+		}
+	}
+	sithCollision_SearchClose();
+	return best;
+}
+
+static flex_t sithPuppet_FootGroundOffset(sithThing* pThing, const rdVector3* pFootPos, rdVector3* pOutNormal)
+{
+	const rdVector3* pUp = &pThing->lookOrientation.uvec;
+	rdVector_Copy3(pOutNormal, pUp);
+
+	// start at the foot position and move up to the thing center, then cast down to find the ground under the foot
+	rdVector3 start, toCenter;
+	rdVector_Sub3(&toCenter, &pThing->position, pFootPos);
+	rdVector_Copy3(&start, pFootPos);
+	rdVector_MultAcc3(&start, pUp, rdVector_Dot3(&toCenter, pUp));
+
+	// the start point could cross an adjoin from the things sector (straddling a ledge) so we want to cast from the sector under the foot if possible
+	sithSector* pFootSector = sithCollision_GetSectorLookAt(pThing->sector, &pThing->position, &start, 0.0f);
+	if (!pFootSector)
+		pFootSector = pThing->sector;
+
+	rdVector3 down;
+	rdVector_Neg3(&down, pUp);
+
+	flex_t standHeight = sithPhysics_ThingGetInsertOffsetZ(pThing);
+	flex_t maxDist = standHeight + FOOTIK_MAX_OFFSET + 0.05f;
+	rdVector3 footNormal;
+	flex_t hitDist = sithPuppet_TraceGround(pFootSector, pThing, &start, &down, maxDist, &footNormal);
+	if (hitDist < 0.0f)
+		return 0.0f;
+
+	flex_t offset = standHeight - hitDist;
+
+	// fail if we're on a steep ledge or cliff that's too high
+	if (stdMath_Fabs(offset) > FOOTIK_MAX_OFFSET)
+		return 0.0f;
+
+	rdVector_Copy3(pOutNormal, &footNormal);
+	return offset;
+}
+
+static void sithPuppet_SolveLeg(rdThing* pRdThing, int thighIdx, int calfIdx, int footIdx, flex_t offset)
+{
+	// fetch the joint positions
+	rdVector3 hip, knee, foot;
+	sithPuppet_GetJointPos(pRdThing, thighIdx, &hip);
+	sithPuppet_GetJointPos(pRdThing, calfIdx, &knee);
+	sithPuppet_GetJointPos(pRdThing, footIdx, &foot);
+
+	rdVector3 target = foot;
+	rdVector_MultAcc3(&target, &pRdThing->parentSithThing->lookOrientation.uvec, offset);
+
+	// compute the leg vectors
+	rdVector3 hipToKnee, kneeToFoot, kneeToHip, hipToTarget;
+	rdVector_Sub3(&hipToKnee, &knee, &hip);
+	rdVector_Sub3(&kneeToFoot, &foot, &knee);
+	rdVector_Neg3(&kneeToHip, &hipToKnee);
+	rdVector_Sub3(&hipToTarget, &target, &hip);
+
+	flex_t a = rdVector_Len3(&hipToKnee);
+	flex_t b = rdVector_Len3(&kneeToFoot);
+	if (a < 0.001f || b < 0.001f)
+		return;
+
+	flex_t d = stdMath_Clamp(rdVector_Len3(&hipToTarget), stdMath_Fabs(a - b) + 0.001f, a + b - 0.001f);
+
+	// knee hinge axis comes from the leg plane
+	// straight legs hinge around the side axis
+	rdVector3 hingeAxis;
+	rdVector_Cross3(&hingeAxis, &kneeToHip, &kneeToFoot);
+	if (rdVector_Len3(&hingeAxis) < 0.0001f)
+		rdVector_Copy3(&hingeAxis, &pRdThing->parentSithThing->lookOrientation.rvec);
+
+	rdVector_Normalize3Acc(&hingeAxis);
+
+	// bend the knee so the hip to foot distance matches hip to target
+	rdHierarchyNode* pNodes = pRdThing->model3->hierarchyNodes;
+
+	flex_t currentKnee = rdVector_AngleBetween(&kneeToHip, &kneeToFoot);
+	flex_t targetKnee = acosf(stdMath_Clamp((a * a + b * b - d * d) / (2.0f * a * b), -1.0f, 1.0f));
+	flex_t kneeDelta = (targetKnee - currentKnee) * (180.0f / 3.14159265f); // gotta be in degrees for rdQuat
+	if (stdMath_Fabs(kneeDelta) > 0.01f)
+	{
+		rdQuat kneeQuat;
+		rdQuat_BuildFromAxisAngle(&kneeQuat, &hingeAxis, kneeDelta);
+		sithPuppet_RotateSubtree(pRdThing, &pNodes[calfIdx], &knee, &kneeQuat);
+	}
+
+	// swing the whole leg so the foot points at the target
+	sithPuppet_GetJointPos(pRdThing, footIdx, &foot);
+
+	rdVector3 hipToFoot;
+	rdVector_Sub3(&hipToFoot, &foot, &hip);
+
+	// rotate the hip so the foot points at the target
+	rdQuat hipQuat;
+	rdQuat_BuildFromVectors(&hipQuat, &hipToFoot, &hipToTarget);
+	sithPuppet_RotateSubtree(pRdThing, &pNodes[thighIdx], &hip, &hipQuat);
+}
+
+static void sithPuppet_FootIK(rdThing* thing)
+{
+	if (!jkPlayer_smoothAnims)
+		return;
+
+	sithThing* pThing = thing->parentSithThing;
+	if (!pThing || &pThing->rdthing != thing || !pThing->animclass || !pThing->sector)
+		return;
+
+	if (pThing->type != SITH_THING_ACTOR && pThing->type != SITH_THING_PLAYER)
+		return;
+
+	if ((pThing->thingflags & SITH_TF_DEAD) || !(pThing->attach_flags & SITH_ATTACH_WORLDSURFACE))
+		return;
+
+	// leg joints come from the ragdoll definition (otherwise I have to bring back all of the joint/pup file modifications)
+	sithRagdoll* pRagdoll = pThing->animclass->ragdoll;
+	if (!pRagdoll)
+		return;
+
+	static const char* legNames[2][3] = {
+		{ "lthigh", "lcalf", "lfoot" }, // left leg
+		{ "rthigh", "rcalf", "rfoot" }, // right leg
+	};
+
+	// find the joint indices
+	int legs[2][3];
+	int hasLegs = 0;
+	for (int i = 0; i < 2; i++)
+	{
+		for (int k = 0; k < 3; k++)
+		{
+			int part = sithRagdoll_FindJointForBodypart(pRagdoll, legNames[i][k]);
+			legs[i][k] = (part >= 0) ? pRagdoll->bodypart[part].nodeIdx : -1;
+			if (legs[i][k] >= 0)
+				hasLegs = 1;
+		}
+	}
+
+	if (!hasLegs)
+		return;
+
+	int numNodes = thing->model3->numHierarchyNodes;
+	flex_t offsets[2] = { 0.0f, 0.0f };
+
+	// calculate their offsets and validate the joints
+	rdVector3 normals[2];
+	int valid[2] = { 0, 0 };
+	for (int i = 0; i < 2; i++)
+	{
+		valid[i] = 1;
+		for (int k = 0; k < 3; k++)
+		{
+			if (legs[i][k] < 0 || legs[i][k] >= numNodes || thing->amputatedJoints[legs[i][k]])
+				valid[i] = 0;
+		}
+
+		if (valid[i])
+			offsets[i] = sithPuppet_FootGroundOffset(pThing, &thing->hierarchyNodeMatrices[legs[i][2]].scale, &normals[i]);
+	}
+
+	// only the legs are adjusted
+	for (int i = 0; i < 2; i++)
+	{
+		flex_t legOffset = offsets[i];
+		if (!valid[i])
+			continue;
+
+		if (stdMath_Fabs(legOffset) > 0.002f)
+			sithPuppet_SolveLeg(thing, legs[i][0], legs[i][1], legs[i][2], legOffset);
+	}
+}
+#endif
 
 static const char* sithPuppet_animNames[43+2] = {
     "--RESERVED--",
@@ -168,6 +397,9 @@ int sithPuppet_Startup()
         {
             stdHashTable_SetKeyVal(sithPuppet_animNamesToIdxHashtable, sithPuppet_animNames[i], (void *)(intptr_t)i);
         }
+#ifdef PUPPET_PHYSICS
+        rdPuppet_pPostBuildFn = sithPuppet_FootIK;
+#endif
 #ifdef ANIMCLASS_NAMES
 		sithPuppet_jointNamesToIdxHashtable = stdHashTable_New(JOINTTYPE_NUM_JOINTS * 2);
 		for (int i = 0; i < JOINTTYPE_NUM_JOINTS; i++)

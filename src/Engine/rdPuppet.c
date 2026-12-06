@@ -9,6 +9,10 @@
 #include "stdPlatform.h"
 #include "jk.h"
 
+#ifdef PUPPET_PHYSICS
+rdPuppet_PostBuildFn_t rdPuppet_pPostBuildFn = NULL;
+#endif
+
 #ifdef ANIM_BLEND_V2
 void rdPuppet_ReleaseTrack(rdPuppet* puppet, int trackNum, flex_t fadeTime)
 {
@@ -604,6 +608,12 @@ accumulate_finalize:
 	//if(thing->rootJoint != 0)
 	//	rdMatrix_Identity34(&thing->hierarchyNodeMatrices[thing->rootJoint]);
 	rdThing_AccumulateMatrices(thing, &model->hierarchyNodes[/*thing->rootJoint*/0], matrix); // Added: rootJoint
+   
+#ifdef PUPPET_PHYSICS
+	// post-process world matrices (foot IK)
+	if (rdPuppet_pPostBuildFn && puppet && !puppet->paused)
+		rdPuppet_pPostBuildFn(thing);
+#endif
    
     thing->frameTrue = rdroid_frameTrue;
 }
