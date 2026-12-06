@@ -831,6 +831,25 @@ flex_t sithPuppet_sub_4E4380(sithThing *thing)
         else
         {
             thinga = thing->physicsParams.angVel.y * 0.0002;
+#ifdef ANIM_BLEND_V2
+            // hack so we don't ping-pong between standing and turning whem slowly turning
+            if ( jkPlayer_smoothAnims && thing->puppet )
+            {
+                int curAnim = thing->puppet->currentAnimation;
+                if ( curAnim == SITH_ANIM_TURNLEFT || curAnim == SITH_ANIM_TURNRIGHT )
+                {
+					// check if we're still turning in the same direction or if we just started turning and it hasn't been long enough to switch yet
+                    int stillTurning = (curAnim == SITH_ANIM_TURNRIGHT) ? (thinga > 0.003) : (thinga < -0.003);
+                    int justStarted = (sithTime_curMs - (uint32_t)thing->puppet->animStartedMs < 300);
+                    if (stillTurning || justStarted)
+                    {
+						// keep the animation and jump ahead
+                        anim = curAnim;
+                        goto LABEL_51;
+                    }
+                }
+            }
+#endif
             if ( (((jkPlayer_currentTickIdx & 0xFF) + (thing->thingIdx & 0xFF)) & 3) != 0 )
                 return thinga;
             if ( thinga >= -0.01 )
