@@ -7,6 +7,7 @@ int sithRagdoll_Load(sithWorld *world, int a2);
 int sithRagdoll_LoadRagdollEntry(sithRagdoll* ragdoll, char *fpath);
 sithRagdoll* sithRagdoll_LoadEntry(char *a1);
 void sithRagdoll_Free(sithWorld *world);
+int sithRagdoll_FindJointForBodypart(sithRagdoll* ragdoll, const char* name);
 sithRagdollPart* sithRagdoll_GetPartForJointType(sithThing* pThing, uint32_t jointType);
 
 extern int sithRagdoll_activeRagdolls;
