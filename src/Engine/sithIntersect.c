@@ -710,8 +710,18 @@ int sithIntersect_sub_508D20(const rdVector3 *pStartPos, const rdVector3 *pRayDi
                 }
                 if ( v28 == SITHCOLLISION_THINGCROSS || v28 == SITHCOLLISION_THINGTOUCH )
                 {
+				#ifdef PHYSICS_DEBOUNCE
+                    // use the sphere center at impact instead of the move start so that edge normals don't get skewed by the move length and cause bouncing
+                    rdVector3 hitCenter;
+                    rdVector_Copy3(&hitCenter, pStartPos);
+                    rdVector_MultAcc3(&hitCenter, pRayDirection, *pSphereHitDist);
+                    rdVector_Sub3(pPushVelOut, &hitCenter, &projected);
+                    if ( rdVector_Normalize3Acc(pPushVelOut) < 0.0001 || rdVector_Dot3(pPushVelOut, &pFace->normal) <= 0.0 )
+                        rdVector_Copy3(pPushVelOut, &pFace->normal);
+				#else
                     rdVector_Sub3(pPushVelOut, pStartPos, &projected);
                     rdVector_Normalize3Acc(pPushVelOut);
+				#endif
                     result = v28;
                 }
                 else

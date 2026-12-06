@@ -39,6 +39,7 @@
 #define STATIC_JKL_EXT       // load extra .jkl files from resources on startup along side static.jkl
 
 #define ANIM_BLEND_V2		// quat based animation blending
+#define PHYSICS_DEBOUNCE	// improve the stupid bouncing-off-walls issue
 
 #ifdef PUPPET_PHYSICS
 	// foot IK config
