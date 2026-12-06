@@ -104,8 +104,18 @@ static flex_t sithPuppet_FootGroundOffset(sithThing* pThing, const rdVector3* pF
 	rdVector3 down;
 	rdVector_Neg3(&down, pUp);
 
-	flex_t standHeight = sithPhysics_ThingGetInsertOffsetZ(pThing);
-	flex_t maxDist = standHeight + FOOTIK_MAX_OFFSET + 0.05f;
+	flex_t footIKOffset = (pThing->physicsParams.physflags & SITH_PF_CROUCHING) ? FOOTIK_MAX_OFFSET_CROUCHED : FOOTIK_MAX_OFFSET;
+	flex_t standHeight;
+	if (pThing->physicsParams.physflags & SITH_PF_CROUCHING)
+	{
+		standHeight = -(pThing->moveSize - -0.01);
+	} 
+	else
+	{
+		standHeight = sithPhysics_ThingGetInsertOffsetZ(pThing);
+	}
+
+	flex_t maxDist = standHeight + footIKOffset + 0.05f;
 	rdVector3 footNormal;
 	flex_t hitDist = sithPuppet_TraceGround(pFootSector, pThing, &start, &down, maxDist, &footNormal);
 	if (hitDist < 0.0f)
@@ -114,7 +124,7 @@ static flex_t sithPuppet_FootGroundOffset(sithThing* pThing, const rdVector3* pF
 	flex_t offset = standHeight - hitDist;
 
 	// fail if we're on a steep ledge or cliff that's too high
-	if (stdMath_Fabs(offset) > FOOTIK_MAX_OFFSET)
+	if (stdMath_Fabs(offset) > footIKOffset)
 		return 0.0f;
 
 	rdVector_Copy3(pOutNormal, &footNormal);
