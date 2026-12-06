@@ -1219,6 +1219,23 @@ LABEL_60:
     return thinga;
 }
 
+#ifdef ANIM_BLEND_V2
+static int sithPuppet_IsLocomotionEntry(sithThing* thing, sithAnimclassEntry* entry)
+{
+    if (!entry || !thing->animclass || !thing->puppet)
+        return 0;
+
+    sithAnimclassMode* pMode = &thing->animclass->modes[thing->puppet->majorMode];
+    return entry == &pMode->keyframe[SITH_ANIM_WALK]
+        || entry == &pMode->keyframe[SITH_ANIM_RUN]
+        || entry == &pMode->keyframe[SITH_ANIM_WALKBACK]
+		|| entry == &pMode->keyframe[SITH_ANIM_STRAFELEFT]
+		|| entry == &pMode->keyframe[SITH_ANIM_STRAFERIGHT]
+		|| entry == &pMode->keyframe[SITH_ANIM_TURNLEFT]
+		|| entry == &pMode->keyframe[SITH_ANIM_TURNRIGHT];
+}
+#endif
+
 void sithPuppet_sub_4E4A20(sithThing *thing, sithAnimclassEntry *animClass)
 {
     rdPuppet *rdPup; // ecx
@@ -1235,6 +1252,13 @@ void sithPuppet_sub_4E4A20(sithThing *thing, sithAnimclassEntry *animClass)
         v4 = &sithPup->playingAnim->keyframe;
         if ( !v4 || *v4 != animClass->keyframe )
         {
+#ifdef ANIM_BLEND_V2
+            // ease into/out of walk and run instead of snapping
+            flex_t fadeTime = 0.1f;
+			int isLocomotionBlend = jkPlayer_smoothAnims && (sithPuppet_IsLocomotionEntry(thing, animClass) || sithPuppet_IsLocomotionEntry(thing, sithPup->playingAnim));
+            if (isLocomotionBlend)
+                fadeTime = 0.25f;
+#endif
             sithPup->animStartedMs = sithTime_curMs;
             v5 = sithPup->currentTrack;
             if ( v5 >= 0 )
@@ -1242,7 +1266,7 @@ void sithPuppet_sub_4E4A20(sithThing *thing, sithAnimclassEntry *animClass)
                 if ( rdPup->tracks[v5].keyframe )
 				{
 #ifdef ANIM_BLEND_V2
-					rdPuppet_ReleaseTrack(rdPup, v5, 0.1f); // fade instead of pop
+					rdPuppet_ReleaseTrack(rdPup, v5, fadeTime); // fade instead of pop
 #else
                     rdPuppet_ResetTrack(rdPup, v5);
 #endif
@@ -1256,7 +1280,11 @@ void sithPuppet_sub_4E4A20(sithThing *thing, sithAnimclassEntry *animClass)
             {
                 v7 = thing->rdthing.puppet;
                 if ( v7->tracks[v6].keyframe )
+#ifdef ANIM_BLEND_V2
+                    rdPuppet_FadeOutTrack(v7, v6, fadeTime);
+#else
                     rdPuppet_FadeOutTrack(v7, v6, 0.1);
+#endif
                 sithPup = thing->puppet;
                 sithPup->otherTrack = -1;
             }
@@ -1270,6 +1298,10 @@ void sithPuppet_sub_4E4A20(sithThing *thing, sithAnimclassEntry *animClass)
                                           animClass->highPri,
                                           animClass->flags,
                                           sithPuppet_DefaultCallback);
+#ifdef ANIM_BLEND_V2
+                if (sithPup->otherTrack >= 0 && isLocomotionBlend && (animClass->flags & 0x10) == 0)
+                    rdPuppet_FadeInTrack(thing->rdthing.puppet, sithPup->otherTrack, fadeTime);
+#endif
             }
         }
         sithPup->playingAnim = animClass;
