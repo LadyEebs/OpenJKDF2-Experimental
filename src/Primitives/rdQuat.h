@@ -18,7 +18,7 @@ void rdQuat_Mul(rdQuat* out, rdQuat* qa, rdQuat* qb);
 void rdQuat_MulAcc(rdQuat* qa, rdQuat* qb);
 
 flex_t rdQuat_Dot(const rdQuat* qa, const rdQuat* qb);
-flex_t rdQuat_LenSq(rdQuat* q);
+flex_t rdQuat_LenSq(const rdQuat* q);
 
 void rdQuat_TransformVector(rdVector3* out, const rdQuat* q, const rdVector3* v);
 
