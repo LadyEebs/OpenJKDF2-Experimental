@@ -2752,6 +2752,50 @@ void sithCogFunctionThing_SetWeaponTarget(sithCog *ctx)
     }
 }
 
+#ifdef PUPPET_PHYSICS
+// look IK
+void sithCogFunctionThing_SetThingLookTarget(sithCog *ctx)
+{
+    sithThing* pTarget = sithCogExec_PopThing(ctx);
+    sithThing* pThing = sithCogExec_PopThing(ctx);
+    if (!pThing || !pThing->puppet)
+        return;
+
+    if (pTarget)
+    {
+		sithPuppet_SetLookHasCogTarget(pThing, 1);
+        sithPuppet_SetLookThing(pThing, pTarget);
+    }
+    else
+    {
+		sithPuppet_SetLookHasCogTarget(pThing, 0);
+        sithPuppet_ClearLook(pThing);
+    }
+}
+
+void sithCogFunctionThing_SetThingLookPos(sithCog *ctx)
+{
+    rdVector3 pos;
+    int couldPopVec = sithCogExec_PopVector3(ctx, &pos);
+    sithThing* pThing = sithCogExec_PopThing(ctx);
+    if (!couldPopVec || !pThing || !pThing->puppet)
+        return;
+
+	sithPuppet_SetLookHasCogTarget(pThing, 1);
+    sithPuppet_SetLookPos(pThing, &pos);
+}
+
+void sithCogFunctionThing_ClearThingLook(sithCog *ctx)
+{
+    sithThing* pThing = sithCogExec_PopThing(ctx);
+    if (!pThing || !pThing->puppet)
+        return;
+
+	sithPuppet_SetLookHasCogTarget(pThing, 0);
+    sithPuppet_ClearLook(pThing);
+}
+#endif
+
 // MOTS added
 void sithCogFunctionThing_InterpolatePYR(sithCog *ctx)
 {
@@ -3118,4 +3162,9 @@ void sithCogFunctionThing_Startup(sithCogSymboltable* ctx)
         // TODO: weap_eweb_m.cog references a "SetThingCollide" verb? Superceded by "SetThingCollideSize"?
         // TODO: exp_hrail.cog references a "GetUserData" verb? Superceded by "GetThingUserData"?
     }
+#ifdef PUPPET_PHYSICS
+	sithCogScript_RegisterVerb(ctx, sithCogFunctionThing_SetThingLookTarget, "setthinglooktarget");
+	sithCogScript_RegisterVerb(ctx, sithCogFunctionThing_SetThingLookPos, "setthinglookpos");
+	sithCogScript_RegisterVerb(ctx, sithCogFunctionThing_ClearThingLook, "clearthinglook");
+#endif
 }

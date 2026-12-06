@@ -40,6 +40,18 @@
 
 #define ANIM_BLEND_V2		// quat based animation blending
 
+#ifdef PUPPET_PHYSICS
+	// foot IK config
+	#define FOOTIK_MAX_OFFSET                (0.12f)  // roughly player height (not sure if insert offset or physics height are reliable for this)
+	#define FOOTIK_MAX_OFFSET_CROUCHED       (0.08f)
+
+	// look IK config
+	#define LOOKIK_MAX_YAW                   (75.0f)  // max head yaw relative to the body
+	#define LOOKIK_MAX_TARGET_YAW            (90.0f) // max target yaw before target is considered behind
+	#define LOOKIK_TILT_SCALE                (0.1f)  // head roll per degree of yaw
+	#define LOOKIK_SPEED                     (4.0f)
+#endif
+
 // Old render pipeline features
 //#define STENCIL_BUFFER       // mark the stencil buffer with dynamic/transparent stuff, so we can effectively cull things like decals
 //#define CLASSIC_EMISSIVE     // compute emissives using the same approach as stock JK with max(color, emissive), rather than adding it on top as bloom

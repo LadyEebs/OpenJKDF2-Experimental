@@ -1775,6 +1775,19 @@ typedef struct sithLight
 	rdVector3 pos;
 } sithLight;
 
+#ifdef PUPPET_PHYSICS
+// look IK
+typedef struct
+{
+	int32_t flags;           // SITH_PUPPET_LOOK_FLAGS
+	sithThing* targetThing;
+	uint32_t targetThingSig;
+	rdVector3 targetPos;
+	rdVector3 angles;       // smoothed pitch/yaw/roll, relative to the body
+	flex_t weight;          // smoothed blend weight
+} sithPuppetLookAt;
+#endif
+
 struct sithPuppet
 {
     int32_t field_0;
@@ -1786,6 +1799,9 @@ struct sithPuppet
     int32_t field_18;
     int32_t currentTrack;
     int32_t animStartedMs;
+#ifdef PUPPET_PHYSICS
+	sithPuppetLookAt lookAt;
+#endif
 };
 
 typedef struct sithAnimclassEntry

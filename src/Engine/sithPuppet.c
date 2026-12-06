@@ -24,12 +24,12 @@
 #include "General/stdString.h"
 
 #include "Primitives/rdQuat.h"
+#include "Engine/sithCamera.h"
+#include "World/sithWorld.h"
 #include <math.h>
 
 #ifdef PUPPET_PHYSICS
 #include "Modules/sith/Engine/sithRagdoll.h"
-
-#define FOOTIK_MAX_OFFSET (0.12f) // roughly player height (not sure if insert offset or physics height are reliable for this)
 
 static void sithPuppet_GetJointPos(rdThing* pThing, int nodeIdx, rdVector3* pOut)
 {
@@ -208,11 +208,33 @@ static void sithPuppet_SlantFoot(rdThing* pRdThing, int footIdx, const rdVector3
 	sithPuppet_RotateSubtree(pRdThing, &pRdThing->model3->hierarchyNodes[footIdx], &ankle, &slant);
 }
 
+static int sithPuppet_ResolveJoint(sithThing* pThing, int jointType, const char* pRagdollName)
+{
+	int numNodes = pThing->rdthing.model3->numHierarchyNodes;
+	if (jointType >= 0 && jointType < JOINTTYPE_NUM_JOINTS)
+	{
+		int idx = pThing->animclass->bodypart_to_joint[jointType];
+		if (idx >= 0 && idx < numNodes)
+			return idx;
+	}
+
+	// fall back to the ragdoll definition
+	sithRagdoll* pRagdoll = pThing->animclass->ragdoll;
+	if (pRagdoll && pRagdollName)
+	{
+		int part = sithRagdoll_FindJointForBodypart(pRagdoll, pRagdollName);
+		if (part >= 0)
+		{
+			int idx = pRagdoll->bodypart[part].nodeIdx;
+			if (idx >= 0 && idx < numNodes)
+				return idx;
+		}
+	}
+	return -1;
+}
+
 static void sithPuppet_FootIK(rdThing* pRdThing)
 {
-	if (!jkPlayer_smoothAnims)
-		return;
-
 	sithThing* pThing = pRdThing->parentSithThing;
 	if (!pThing || &pThing->rdthing != pRdThing || !pThing->animclass || !pThing->sector)
 		return;
@@ -224,10 +246,10 @@ static void sithPuppet_FootIK(rdThing* pRdThing)
 		return;
 
 	// leg joints come from the ragdoll definition (otherwise I have to bring back all of the joint/pup file modifications)
-	sithRagdoll* pRagdoll = pThing->animclass->ragdoll;
-	if (!pRagdoll)
+	if (!pThing->animclass->ragdoll)
 		return;
 
+	// todo: cache this on load
 	static const char* legNames[2][3] = {
 		{ "lthigh", "lcalf", "lfoot" }, // left leg
 		{ "rthigh", "rcalf", "rfoot" }, // right leg
@@ -240,8 +262,7 @@ static void sithPuppet_FootIK(rdThing* pRdThing)
 	{
 		for (int k = 0; k < 3; k++)
 		{
-			int part = sithRagdoll_FindJointForBodypart(pRagdoll, legNames[i][k]);
-			legs[i][k] = (part >= 0) ? pRagdoll->bodypart[part].nodeIdx : -1;
+			legs[i][k] = sithPuppet_ResolveJoint(pThing, -1, legNames[i][k]);
 			if (legs[i][k] >= 0)
 				hasLegs = 1;
 		}
@@ -281,6 +302,295 @@ static void sithPuppet_FootIK(rdThing* pRdThing)
 
 		sithPuppet_SlantFoot(pRdThing, legs[i][2], &normals[i]);
 	}
+}
+
+// look IK
+static void sithPuppet_LookIK(rdThing* pRdThing)
+{
+	sithThing* pThing = pRdThing->parentSithThing;
+	if (!pThing || &pThing->rdthing != pRdThing || !pThing->animclass || !pThing->puppet)
+		return;
+
+	sithPuppet* pPuppet = pThing->puppet;
+	if (pPuppet->lookAt.weight <= 1e-3f || (pThing->thingflags & SITH_TF_DEAD) || pThing->moveType == SITH_MT_RAGDOLL)
+		return;
+
+	// skip the player in first person
+	if (sithCamera_currentCamera && (sithCamera_currentCamera->cameraPerspective & 0xFC) == 0 && pThing == sithCamera_currentCamera->primaryFocus)
+		return;
+
+	// prefer the puppet joints, fall back to the ragdoll bodyparts
+	int numNodes = pRdThing->model3->numHierarchyNodes;
+	int headIdx = sithPuppet_ResolveJoint(pThing, JOINTTYPE_HEAD, "head");
+	int neckIdx = sithPuppet_ResolveJoint(pThing, JOINTTYPE_NECK, "neck");
+	if (headIdx < 0 || headIdx >= numNodes || pRdThing->amputatedJoints[headIdx])
+		return;
+
+	if (neckIdx < 0 || neckIdx >= numNodes || neckIdx == headIdx || pRdThing->amputatedJoints[neckIdx])
+		neckIdx = -1;
+
+	const rdMatrix34* pBody = &pThing->lookOrientation;
+	flex_t pitch = pPuppet->lookAt.angles.x;
+	flex_t yaw = pPuppet->lookAt.angles.y;
+	flex_t roll = pPuppet->lookAt.angles.z;
+
+	// yaw around the body up axis, then pitch around the yawed right axis, then tilt around the look axis
+	rdVector3 up = pBody->uvec;
+	rdQuat yawQuat, pitchQuat, rollQuat, tmp, full;
+	rdQuat_BuildFromAxisAngle(&yawQuat, &up, yaw);
+
+	rdVector3 right, fwd;
+	rdQuat_TransformVector(&right, &yawQuat, &pBody->rvec);
+	rdQuat_BuildFromAxisAngle(&pitchQuat, &right, pitch);
+	rdQuat_Mul(&tmp, &pitchQuat, &yawQuat);
+
+	rdQuat_TransformVector(&fwd, &tmp, &pBody->lvec);
+	rdQuat_BuildFromAxisAngle(&rollQuat, &fwd, roll);
+	rdQuat_Mul(&full, &rollQuat, &tmp);
+	rdQuat_NormalizeAcc(&full);
+
+	rdQuat identity;
+	rdQuat_Identity(&identity);
+
+	// split the rotation between the neck and the head
+	flex_t weight = pPuppet->lookAt.weight;
+	flex_t neckShare = (neckIdx >= 0) ? 0.4f : 0.0f; // 40% neck rotation
+	rdHierarchyNode* pNodes = pRdThing->model3->hierarchyNodes;
+	rdVector3 pivot;
+
+	if (neckIdx >= 0)
+	{
+		rdQuat neckQuat;
+		rdQuat_Nlerp(&neckQuat, &identity, &full, neckShare * weight);
+		sithPuppet_GetJointPos(pRdThing, neckIdx, &pivot);
+		sithPuppet_RotateSubtree(pRdThing, &pNodes[neckIdx], &pivot, &neckQuat);
+	}
+
+	rdQuat headQuat;
+	rdQuat_Nlerp(&headQuat, &identity, &full, (1.0f - neckShare) * weight);
+	sithPuppet_GetJointPos(pRdThing, headIdx, &pivot);
+	sithPuppet_RotateSubtree(pRdThing, &pNodes[headIdx], &pivot, &headQuat);
+}
+
+static void sithPuppet_PostBuild(rdThing* pRdThing)
+{
+	if (!jkPlayer_smoothAnims)
+		return;
+
+	sithPuppet_FootIK(pRdThing);
+	sithPuppet_LookIK(pRdThing);
+}
+
+static sithThing* sithPuppet_GetLookThing(sithPuppet* pPuppet)
+{
+	sithThing* pTarget = pPuppet->lookAt.targetThing;
+	if (!pTarget || pTarget->signature != pPuppet->lookAt.targetThingSig || pTarget->type == SITH_THING_FREE)
+		return NULL;
+
+	return pTarget;
+}
+
+void sithPuppet_SetLookThing(sithThing* pThing, sithThing* pTarget)
+{
+	if (!pThing || !pThing->puppet)
+		return;
+
+	if (!pTarget || pTarget == pThing)
+	{
+		sithPuppet_ClearLook(pThing);
+		return;
+	}
+
+	pThing->puppet->lookAt.flags &= ~SITHPUPPET_LOOK_TARGETS;
+	pThing->puppet->lookAt.flags |= SITHPUPPET_LOOK_THING;
+	pThing->puppet->lookAt.targetThing = pTarget;
+	pThing->puppet->lookAt.targetThingSig = pTarget->signature;
+}
+
+void sithPuppet_SetLookPos(sithThing* pThing, const rdVector3* pPos)
+{
+	if (!pThing || !pThing->puppet || !pPos)
+		return;
+
+	pThing->puppet->lookAt.flags &= ~SITHPUPPET_LOOK_TARGETS;
+	pThing->puppet->lookAt.flags |= SITHPUPPET_LOOK_POS;
+	pThing->puppet->lookAt.targetThing = NULL;
+	rdVector_Copy3(&pThing->puppet->lookAt.targetPos, pPos);
+}
+
+void sithPuppet_ClearLook(sithThing* pThing)
+{
+	if (!pThing || !pThing->puppet)
+		return;
+
+	pThing->puppet->lookAt.flags = SITHPUPPET_LOOK_NONE;
+	pThing->puppet->lookAt.targetThing = NULL;
+}
+
+void sithPuppet_SetLookHasCogTarget(sithThing* pThing, int bHasCogTarget)
+{
+	if (pThing && pThing->puppet)
+	{
+		if (bHasCogTarget)
+			pThing->puppet->lookAt.flags |= SITHPUPPET_LOOK_HAS_COG_TARGET;
+		else
+			pThing->puppet->lookAt.flags &= ~SITHPUPPET_LOOK_HAS_COG_TARGET;
+	}
+}
+
+static void sithPuppet_GetEyePos(sithThing* pThing, rdVector3* pOut)
+{
+	rdVector_Copy3(pOut, &pThing->position);
+	if (pThing->type == SITH_THING_ACTOR || pThing->type == SITH_THING_PLAYER)
+		rdVector_MultAcc3(pOut, &pThing->lookOrientation.uvec, pThing->actorParams.eyeOffset.z);
+}
+
+static sithThing* sithPuppet_FindNearbyLookThing(sithThing* pThing, int typeMask, flex_t range, flex_t fovH, flex_t fovY)
+{
+	if (!pThing->sector)
+		return NULL;
+
+	rdVector3 eye;
+	sithPuppet_GetEyePos(pThing, &eye);
+
+	rdMatrix34 view = pThing->lookOrientation;
+	rdVector_Copy3(&view.scale, &eye);
+
+	sithThing* pTargets[8];
+	int numTargets = sithAI_FirstThingInView(pThing->sector, &view, fovH, fovY, 8, pTargets, typeMask, range);
+
+	sithThing* pBest = NULL;
+	flex_t bestDist = range;
+	for (int i = 0; i < numTargets; i++)
+	{
+		sithThing* pOther = pTargets[i];
+		if (pOther == pThing)
+			continue;
+
+		flex_t dist = rdVector_Dist3(&pOther->position, &eye);
+		if (dist >= bestDist)
+			continue;
+
+		rdVector3 errDir;
+		flex_t errDist;
+		if (sithAI_CheckSightThing(pThing, &eye, pOther, -1.0f, range, 0.0f, &errDir, &errDist) != 0)
+			continue;
+
+		bestDist = dist;
+		pBest = pOther;
+	}
+	return pBest;
+}
+
+void sithPuppet_UpdateLookTarget(sithThing* pThing)
+{
+	sithPuppet* pPuppet = pThing->puppet;
+	if (!pPuppet || (pPuppet->lookAt.flags & SITHPUPPET_LOOK_HAS_COG_TARGET))
+		return;
+
+	if (pThing->type == SITH_THING_ACTOR && pThing->controlType == SITH_CT_AI && pThing->actor)
+	{
+		sithActor* pActor = pThing->actor;
+		if (pActor->pDistractor && pActor->field_1F4 == 0 && (pActor->flags & SITHAI_MODE_SLEEPING) == 0)
+		{
+			sithPuppet_SetLookThing(pThing, pActor->pDistractor);
+		}
+		else if ((pActor->flags & (SITHAI_MODE_TURNING | SITHAI_MODE_MOVING)) && !rdVector_IsZero3(&pActor->lookVector))
+		{
+			rdVector3 pos;
+			sithPuppet_GetEyePos(pThing, &pos);
+			rdVector_Add3Acc(&pos, &pActor->lookVector);
+			sithPuppet_SetLookPos(pThing, &pos);
+		}
+		else
+		{
+			// no distractor, look at the nearest player instead
+			// todo: do we want them to look at hostile enemies too?
+			if ((((jkPlayer_currentTickIdx & 0xFF) + (pThing->thingIdx & 0xFF)) & 7) != 0) // todo: we should have a macro or something for this...
+				return;
+
+			sithThing* pTarget = sithPuppet_FindNearbyLookThing(pThing, 1 << SITH_THING_PLAYER, 0.5f, 120.0f, 90.0f);
+			if (pTarget)
+				sithPuppet_SetLookThing(pThing, pTarget);
+			else
+				sithPuppet_ClearLook(pThing);
+		}
+	}
+	else if (pThing->type == SITH_THING_PLAYER)
+	{
+		// the view pitch is already handled by the eyePYR joints, so only look at nearby things
+		if ((((jkPlayer_currentTickIdx & 0xFF) + (pThing->thingIdx & 0xFF)) & 7) != 0)
+			return;
+
+		sithThing* pTarget = sithPuppet_FindNearbyLookThing(pThing, (1 << SITH_THING_ACTOR) | (1 << SITH_THING_PLAYER), 0.5f, 120.0f, 90.0f);
+		if (pTarget)
+			sithPuppet_SetLookThing(pThing, pTarget);
+		else
+			sithPuppet_ClearLook(pThing);
+	}
+}
+
+void sithPuppet_TickLook(sithThing* pThing, flex_t deltaSeconds)
+{
+	sithPuppet* pPuppet = pThing->puppet;
+	if (!pPuppet)
+		return;
+
+	rdVector3 targetAngles = { 0.0f, 0.0f, 0.0f };
+	flex_t targetWeight = 0.0f;
+
+	rdVector3 targetPos;
+	int hasTarget = 0;
+	if (pPuppet->lookAt.flags & SITHPUPPET_LOOK_THING)
+	{
+		sithThing* pTarget = sithPuppet_GetLookThing(pPuppet);
+		if (pTarget)
+		{
+			sithPuppet_GetEyePos(pTarget, &targetPos);
+			hasTarget = 1;
+		}
+		else
+		{
+			sithPuppet_ClearLook(pThing);
+		}
+	}
+	else if (pPuppet->lookAt.flags & SITHPUPPET_LOOK_POS)
+	{
+		targetPos = pPuppet->lookAt.targetPos;
+		hasTarget = 1;
+	}
+
+	if (hasTarget && !(pThing->thingflags & SITH_TF_DEAD))
+	{
+		rdVector3 eye, dir, localDir, angles;
+		sithPuppet_GetEyePos(pThing, &eye);
+		rdVector_Sub3(&dir, &targetPos, &eye);
+		if (rdVector_Normalize3Acc(&dir) > 0.01f)
+		{
+			rdMatrix34 invMat;
+			rdMatrix_InvertOrtho34(&invMat, &pThing->lookOrientation);
+			rdMatrix_TransformVector34(&localDir, &dir, &invMat);
+			rdVector_ExtractAngle(&localDir, &angles);
+
+			if (stdMath_Fabs(angles.y) <= LOOKIK_MAX_TARGET_YAW)
+			{
+				targetAngles.x = stdMath_Clamp(angles.x, pThing->actorParams.minHeadPitch, pThing->actorParams.maxHeadPitch);
+				targetAngles.y = stdMath_Clamp(angles.y, -LOOKIK_MAX_YAW, LOOKIK_MAX_YAW);
+				targetAngles.z = -targetAngles.y * LOOKIK_TILT_SCALE;
+				targetWeight = 1.0f;
+			}
+		}
+	}
+
+	// ease toward the target, keeping the last angles while fading out
+	flex_t w = stdMath_Clamp(LOOKIK_SPEED * deltaSeconds, 0.0f, 1.0f);
+	if (targetWeight > 0.0f)
+	{
+		pPuppet->lookAt.angles.x += (targetAngles.x - pPuppet->lookAt.angles.x) * w;
+		pPuppet->lookAt.angles.y += (targetAngles.y - pPuppet->lookAt.angles.y) * w;
+		pPuppet->lookAt.angles.z += (targetAngles.z - pPuppet->lookAt.angles.z) * w;
+	}
+	pPuppet->lookAt.weight += (targetWeight - pPuppet->lookAt.weight) * w;
 }
 #endif
 
@@ -386,7 +696,7 @@ int sithPuppet_Startup()
             stdHashTable_SetKeyVal(sithPuppet_animNamesToIdxHashtable, sithPuppet_animNames[i], (void *)(intptr_t)i);
         }
 #ifdef PUPPET_PHYSICS
-        rdPuppet_pPostBuildFn = sithPuppet_FootIK;
+        rdPuppet_pPostBuildFn = sithPuppet_PostBuild;
 #endif
 #ifdef ANIMCLASS_NAMES
 		sithPuppet_jointNamesToIdxHashtable = stdHashTable_New(JOINTTYPE_NUM_JOINTS * 2);
@@ -663,6 +973,13 @@ void sithPuppet_Tick(sithThing *thing, flex_t deltaSeconds)
 			}
 			sithPuppet_FidgetAnim(thing);
         }
+	#ifdef PUPPET_PHYSICS
+		if (jkPlayer_smoothAnims && (thing->type == SITH_THING_ACTOR || thing->type == SITH_THING_PLAYER))
+		{
+			sithPuppet_UpdateLookTarget(thing);
+			sithPuppet_TickLook(thing, deltaSeconds);
+		}
+	#endif
         if ( rdPuppet_UpdateTracks(thing->rdthing.puppet, deltaSeconds) && thing->moveType == SITH_MT_PATH )
         {
             rdVector_Zero3(&thing->lookOrientation.scale);

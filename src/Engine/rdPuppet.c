@@ -610,7 +610,7 @@ accumulate_finalize:
 	rdThing_AccumulateMatrices(thing, &model->hierarchyNodes[/*thing->rootJoint*/0], matrix); // Added: rootJoint
    
 #ifdef PUPPET_PHYSICS
-	// post-process world matrices (foot IK)
+	// post-process world matrices (foot/look IK)
 	if (rdPuppet_pPostBuildFn && puppet && !puppet->paused)
 		rdPuppet_pPostBuildFn(thing);
 #endif

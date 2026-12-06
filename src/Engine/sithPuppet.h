@@ -47,6 +47,14 @@ void sithPuppet_advanceidk(sithThing *pThing, flex_t a2);
 // Added
 int sithPuppet_FindHitLoc(sithThing* pReceiverThing, rdVector3* pPos);
 
+#ifdef PUPPET_PHYSICS
+// look IK
+void sithPuppet_SetLookThing(sithThing* pThing, sithThing* pTarget);
+void sithPuppet_SetLookPos(sithThing* pThing, const rdVector3* pPos);
+void sithPuppet_ClearLook(sithThing* pThing);
+void sithPuppet_SetLookHasCogTarget(sithThing* pThing, int bHasCogTarget);
+#endif
+
 #ifdef ANIMCLASS_NAMES
 void sithPuppet_DebugDrawJointNames(sithThing* pThing);
 #endif
