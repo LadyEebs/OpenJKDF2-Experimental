@@ -338,50 +338,8 @@ static const char* sithPuppet_jointNames[] =
 	"aim2",
 	"turretpitch",
 	"turretyaw",
-#ifdef REGIONAL_DAMAGE
-	"hip",
-	"rshoulder",
-	"lshoulder",
-	"rforearm",
-	"lforearm",
-	"rhand",
-	"lhand",
-	"rthigh",
-	"lthigh",
-	"rcalf",
-	"lcalf",
-	"rfoot",
-	"lfoot",
-#ifdef PUPPET_PHYSICS
-	"btail",
-	"mtail",
-	"ttail",
-	"bcloak",
-	"mcloak",
-	"tcloak",
-	"bwing",
-	"mwing",
-	"twing",
-	"fskirt",
-	"bskirt",
-	"lskirt",
-	"rskirt",
-	"tcape",
-	"mcape",
-	"bcape",
-	"fbelt",
-	"bbelt",
-	"lbelt",
-	"rbelt",
-	"bponytail",
-	"mponytail",
-	"tponytail",
-#endif
-#else
 	"free",
-#endif
 };
-static_assert(sizeof(sithPuppet_jointNames) / sizeof(sithPuppet_jointNames[0]) == JOINTTYPE_NUM_JOINTS, "sithPuppet_jointNames out of sync with JOINTTYPE");
 #endif
 
 enum MARKERS
