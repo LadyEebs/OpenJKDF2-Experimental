@@ -180,13 +180,31 @@ static void sithPuppet_SolveLeg(rdThing* pRdThing, int thighIdx, int calfIdx, in
 	sithPuppet_RotateSubtree(pRdThing, &pNodes[thighIdx], &hip, &hipQuat);
 }
 
-static void sithPuppet_FootIK(rdThing* thing)
+static void sithPuppet_SlantFoot(rdThing* pRdThing, int footIdx, const rdVector3* pNormal)
+{
+	const rdVector3* pUp = &pRdThing->parentSithThing->lookOrientation.uvec;
+	flex_t cosAngle = rdVector_Dot3(pUp, pNormal);
+	if (cosAngle > 0.9999f || cosAngle < 0.7f) // flat, or too steep to stand on
+		return;
+
+	// rotate the foot so it aligns with the ground normal, but only 75% of the way to avoid foot sliding
+	rdQuat full, identity, slant;
+	rdQuat_BuildFromVectors(&full, pUp, pNormal);
+	rdQuat_Identity(&identity);
+	rdQuat_Nlerp(&slant, &identity, &full, 0.75f);
+
+	rdVector3 ankle;
+	sithPuppet_GetJointPos(pRdThing, footIdx, &ankle);
+	sithPuppet_RotateSubtree(pRdThing, &pRdThing->model3->hierarchyNodes[footIdx], &ankle, &slant);
+}
+
+static void sithPuppet_FootIK(rdThing* pRdThing)
 {
 	if (!jkPlayer_smoothAnims)
 		return;
 
-	sithThing* pThing = thing->parentSithThing;
-	if (!pThing || &pThing->rdthing != thing || !pThing->animclass || !pThing->sector)
+	sithThing* pThing = pRdThing->parentSithThing;
+	if (!pThing || &pThing->rdthing != pRdThing || !pThing->animclass || !pThing->sector)
 		return;
 
 	if (pThing->type != SITH_THING_ACTOR && pThing->type != SITH_THING_PLAYER)
@@ -222,7 +240,7 @@ static void sithPuppet_FootIK(rdThing* thing)
 	if (!hasLegs)
 		return;
 
-	int numNodes = thing->model3->numHierarchyNodes;
+	int numNodes = pRdThing->model3->numHierarchyNodes;
 	flex_t offsets[2] = { 0.0f, 0.0f };
 
 	// calculate their offsets and validate the joints
@@ -233,12 +251,12 @@ static void sithPuppet_FootIK(rdThing* thing)
 		valid[i] = 1;
 		for (int k = 0; k < 3; k++)
 		{
-			if (legs[i][k] < 0 || legs[i][k] >= numNodes || thing->amputatedJoints[legs[i][k]])
+			if (legs[i][k] < 0 || legs[i][k] >= numNodes || pRdThing->amputatedJoints[legs[i][k]])
 				valid[i] = 0;
 		}
 
 		if (valid[i])
-			offsets[i] = sithPuppet_FootGroundOffset(pThing, &thing->hierarchyNodeMatrices[legs[i][2]].scale, &normals[i]);
+			offsets[i] = sithPuppet_FootGroundOffset(pThing, &pRdThing->hierarchyNodeMatrices[legs[i][2]].scale, &normals[i]);
 	}
 
 	// only the legs are adjusted
@@ -249,7 +267,9 @@ static void sithPuppet_FootIK(rdThing* thing)
 			continue;
 
 		if (stdMath_Fabs(legOffset) > 0.002f)
-			sithPuppet_SolveLeg(thing, legs[i][0], legs[i][1], legs[i][2], legOffset);
+			sithPuppet_SolveLeg(pRdThing, legs[i][0], legs[i][1], legs[i][2], legOffset);
+
+		sithPuppet_SlantFoot(pRdThing, legs[i][2], &normals[i]);
 	}
 }
 #endif
