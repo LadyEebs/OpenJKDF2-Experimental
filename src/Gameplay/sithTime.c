@@ -18,6 +18,14 @@ static size_t sithTime_deltaUs_history_collected_entries = 0;
 // Added
 flex_d_t sithTime_physicsRolloverFrames = 0.0;
 
+#ifdef QOL_IMPROVEMENTS
+static flex_d_t sithTime_deltaHistory[SITHTIME_SMOOTH_FRAMES];
+static int sithTime_deltaHistoryIdx = 0;
+static int sithTime_deltaHistoryCount = 0;
+flex_d_t sithTime_smoothDeltaSeconds = 0.0;
+flex_d_t sithTime_smoothTickHz = 0.0;
+#endif
+
 // MOTS altered
 void sithTime_Tick()
 {
@@ -114,6 +122,20 @@ void sithTime_SetDelta(int deltaMs)
 #endif
     sithTime_TickHz = 1.0 / sithTime_deltaSeconds;
     sithTime_curSeconds = (flex32_t)sithTime_curMs * 0.001;
+
+#ifdef QOL_IMPROVEMENTS
+    sithTime_deltaHistory[sithTime_deltaHistoryIdx] = sithTime_deltaSeconds;
+    sithTime_deltaHistoryIdx = (sithTime_deltaHistoryIdx + 1) % SITHTIME_SMOOTH_FRAMES;
+    if (sithTime_deltaHistoryCount < SITHTIME_SMOOTH_FRAMES)
+        sithTime_deltaHistoryCount++;
+
+    flex_d_t deltaSum = 0.0;
+    for (int i = 0; i < sithTime_deltaHistoryCount; i++)
+        deltaSum += sithTime_deltaHistory[i];
+
+    sithTime_smoothDeltaSeconds = deltaSum / sithTime_deltaHistoryCount;
+    sithTime_smoothTickHz = (sithTime_smoothDeltaSeconds > 0.0) ? 1.0 / sithTime_smoothDeltaSeconds : 0.0;
+#endif
 }
 
 void sithTime_Startup()
@@ -131,6 +153,12 @@ void sithTime_Startup()
     sithTime_curMsAbsolute = stdPlatform_GetTimeMsec();
 
     sithTime_physicsRolloverFrames = 0.0; // Added
+#ifdef QOL_IMPROVEMENTS
+    sithTime_smoothDeltaSeconds = 0.0;
+    sithTime_smoothTickHz = 0.0;
+    sithTime_deltaHistoryIdx = 0;
+    sithTime_deltaHistoryCount = 0;
+#endif
 }
 
 void sithTime_SetMs(uint32_t curMs)
@@ -146,4 +174,10 @@ void sithTime_SetMs(uint32_t curMs)
     sithTime_deltaMs = 0;
     sithTime_curSeconds = (flex32_t)curMs * 0.001;
     sithTime_curMsAbsolute = stdPlatform_GetTimeMsec();
+#ifdef QOL_IMPROVEMENTS
+    sithTime_smoothDeltaSeconds = 0.0;
+    sithTime_smoothTickHz = 0.0;
+    sithTime_deltaHistoryIdx = 0;
+    sithTime_deltaHistoryCount = 0;
+#endif
 }

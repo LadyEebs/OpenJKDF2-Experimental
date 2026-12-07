@@ -20,4 +20,9 @@ MATH_FUNC void sithTime_SetMs(uint32_t curMs);
 
 extern flex_d_t sithTime_physicsRolloverFrames;
 
+#ifdef QOL_IMPROVEMENTS
+extern flex_d_t sithTime_smoothDeltaSeconds;
+extern flex_d_t sithTime_smoothTickHz;
+#endif
+
 #endif // _SITHTIME_H
