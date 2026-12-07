@@ -29,7 +29,7 @@
 #include "sithDecal.h"
 #endif
 
-#ifdef PUPPET_PHYSICS
+#ifdef REGIONAL_DAMAGE
 static float sithWeapon_headShotMultiplier = 10.0f;
 #endif
 

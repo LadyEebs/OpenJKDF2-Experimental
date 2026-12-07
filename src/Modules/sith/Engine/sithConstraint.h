@@ -4,6 +4,8 @@
 #include "types.h"
 #include "globals.h"
 
+#ifdef PUPPET_PHYSICS
+
 void sithConstraint_TickConstraints(sithThing* pThing, float deltaSeconds);
 
 void sithConstraint_AddBallSocketConstraint(sithThing* pThing, sithThing* pConstrainedThing, sithThing* pTargetThing, const rdVector3* pTargetAnchor, const rdVector3* pConstrainedAnchor, flex_t distance);
@@ -14,5 +16,7 @@ void sithConstraint_RemoveConstraint(sithConstraint* pConstraint);
 
 void sithConstraint_Draw(sithConstraint* pConstraint);
 void sithConstraint_DebugDrawConstraints(sithThing* pThing);
+
+#endif
 
 #endif

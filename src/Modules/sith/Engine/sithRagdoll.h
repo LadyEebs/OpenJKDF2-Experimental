@@ -3,6 +3,8 @@
 
 #include "types.h"
 
+#ifdef PUPPET_PHYSICS
+
 int sithRagdoll_Load(sithWorld *world, int a2);
 int sithRagdoll_LoadRagdollEntry(sithRagdoll* ragdoll, char *fpath);
 sithRagdoll* sithRagdoll_LoadEntry(char *a1);
@@ -19,5 +21,6 @@ void sithRagdoll_ThingTick(sithThing* pThing, flex_t deltaSeconds);
 void sithRagdoll_DebugDrawPhysicsBodies(sithThing* pThing);
 void sithRagdoll_DebugDrawPhysicsJoints(sithThing* pThing);
 
+#endif
 
 #endif // _SITHRAGDOLL_H

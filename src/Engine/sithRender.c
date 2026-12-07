@@ -197,12 +197,14 @@ void sithRender_DebugDrawThingName(sithThing* pThing)
 					snprintf(&tmpText, 1024, "anim class: %s", pThing->animclass->name);
 					stdFont_DrawAsciiGPU(debugFont, projPos.x, projPos.y, 999, tmpText, 1, jkPlayer_hudScale);
 				}
+#ifdef SITH_DEBUG_STRUCT_NAMES
 				if (pThing->soundclass)
 				{
 					projPos.y += fontHeight * jkPlayer_hudScale;
-					snprintf(&tmpText, 1024, "sound class: %s", pThing->soundclass->snd_fname);
+					//snprintf(&tmpText, 1024, "sound class: %s", pThing->soundclass->snd_fname);
 					stdFont_DrawAsciiGPU(debugFont, projPos.x, projPos.y, 999, tmpText, 1, jkPlayer_hudScale);
 				}
+#endif
 				if (pThing->pAIClass)
 				{
 					projPos.y += fontHeight * jkPlayer_hudScale;

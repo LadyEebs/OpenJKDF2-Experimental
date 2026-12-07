@@ -1927,8 +1927,9 @@ void sithCogFunctionThing_DismemberJoint(sithCog* ctx)
 
 					//sithPuppet_PlayMode(pLimb, SITH_ANIM_DEATH, sithPuppet_DefaultCallback);
 					memcpy(pLimb->rdthing.hierarchyNodeMatrices, rdthing->hierarchyNodeMatrices, sizeof(rdMatrix34) * rdthing->model3->numHierarchyNodes);
+				#ifdef PUPPET_PHYSICS
 					memcpy(pLimb->rdthing.paHierarchyNodeMatricesPrev, rdthing->paHierarchyNodeMatricesPrev, sizeof(rdMatrix34) * rdthing->model3->numHierarchyNodes);
-
+				#endif
 
 				//	rdVector3 kickVec = { 0.0f, 0.7f, 1.4f };
 				//	rdVector_Copy3(&pLimb->physicsParams.vel, &kickVec);

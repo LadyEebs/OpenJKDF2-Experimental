@@ -79,7 +79,9 @@ const char* sithThing_aMoveTypes[SITH_MT_NUM_MOVE_TYPES] =
 	"none",
 	"physics",
 	"path",
+#ifdef PUPPET_PHYSICS
 	"puppet",
+#endif
 };
 
 // Added
