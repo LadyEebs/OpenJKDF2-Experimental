@@ -1334,19 +1334,20 @@ void jkPlayer_DrawPov()
 			rdMath_ClampVectorRange(&angVel, -720.0, 720.0);
 
 			rdVector3 rotVelNorm;
-			rotVelNorm.x = -sithTime_deltaSeconds * angVel.x;
-			rotVelNorm.y = -sithTime_deltaSeconds * angVel.y;
-			rotVelNorm.z = -sithTime_deltaSeconds * angVel.z;
-			jkSaber_rotateVec.x = lastRotVelNorm.x + (rotVelNorm.x - lastRotVelNorm.x) * 0.2f;
-			jkSaber_rotateVec.y = lastRotVelNorm.y + (rotVelNorm.y - lastRotVelNorm.y) * 0.2f;
-			jkSaber_rotateVec.z = lastRotVelNorm.z + (rotVelNorm.z - lastRotVelNorm.z) * 0.2f;
+			rotVelNorm.x = -sithTime_smoothDeltaSeconds * angVel.x;
+			rotVelNorm.y = -sithTime_smoothDeltaSeconds * angVel.y;
+			rotVelNorm.z = -sithTime_smoothDeltaSeconds * angVel.z;
+
+			flex_t rotLerp= expf(-10.f * sithTime_smoothDeltaSeconds);
+			jkSaber_rotateVec.x = rotVelNorm.x + (lastRotVelNorm.x - rotVelNorm.x) * rotLerp;
+			jkSaber_rotateVec.y = rotVelNorm.y + (lastRotVelNorm.y - rotVelNorm.y) * rotLerp;
 			lastRotVelNorm = jkSaber_rotateVec;
 
 			// Added: add a small rotation based on pitch
 			static flex_t lastPitch = 0.0f;
-			flex_t lerpPitch = (player->actorParams.eyePYR.x - lastPitch);
-			jkSaber_rotateVec.x -= lerpPitch * 0.2f;
-			lastPitch = lastPitch + lerpPitch * 0.2f;
+			flex_t smoothPitch = player->actorParams.eyePYR.x + (lastPitch - player->actorParams.eyePYR.x) * rotLerp;
+			jkSaber_rotateVec.x -= smoothPitch - lastPitch;
+			lastPitch = smoothPitch;
 			//jkSaber_rotateVec.x -= player->actorParams.eyePYR.x * 0.06f;
 
 			rdMatrix_BuildRotate34(&rotateMatNoWaggle, &jkSaber_rotateVec);
@@ -1442,10 +1443,12 @@ void jkPlayer_DrawPov()
 			flex_t swayTime = sithTime_curSeconds * jkPlayer_idleWaggleSpeed * (180.0 / M_PI);
 
 			stdMath_SinCos(swayTime, &angleSin, &angleCos);
-			jkSaber_swayOffset.x = (angleSin * jkPlayer_idleWaggleVec.x - jkSaber_swayOffset.x) * min(sithTime_deltaSeconds, 0.02f) * jkPlayer_idleWaggleSmooth + jkSaber_swayOffset.x;
+
+			flex_t swayLerp = expf(-jkPlayer_idleWaggleSmooth * sithTime_smoothDeltaSeconds);
+			jkSaber_swayOffset.x = angleSin * jkPlayer_idleWaggleVec.x + (jkSaber_swayOffset.x - angleSin * jkPlayer_idleWaggleVec.x) * swayLerp;
 
 			stdMath_SinCos(2.0f * swayTime + 180.0f, &angleSin, &angleCos);
-			jkSaber_swayOffset.z = (angleSin * jkPlayer_idleWaggleVec.z - jkSaber_swayOffset.z) * min(sithTime_deltaSeconds, 0.02f) * jkPlayer_idleWaggleSmooth + jkSaber_swayOffset.z;
+			jkSaber_swayOffset.z = angleSin * jkPlayer_idleWaggleVec.z + (jkSaber_swayOffset.z - angleSin * jkPlayer_idleWaggleVec.z) * swayLerp;
 		
 			// add the sway offset
 			trans.x += jkSaber_swayOffset.x;
@@ -1537,15 +1540,17 @@ void jkPlayer_DrawPov()
 					// adjust the aim vector to match
 					rdVector_Rotate3Acc(&aimVector, &jkPlayer_pushAngles);
 				}
-				rdVector_Lerp3(&jkPlayer_pushAngles, &jkPlayer_pushAngles, &pushAngles, 8.0f * min(sithTime_deltaSeconds, 0.02f));
+
+				rdVector_Lerp3(&jkPlayer_pushAngles, &pushAngles, &jkPlayer_pushAngles, expf(-8.0f * sithTime_smoothDeltaSeconds));
 				rdMatrix_PreRotate34(&viewMat, &jkPlayer_pushAngles);
 
 				// extract the angles so we can do a lazy interpolation
 				rdVector3 angles;
 				rdMatrix_ExtractAngles34(&autoAimMat, &angles);
 			
-				jkSaber_aimAngles.x = (angles.x - jkSaber_aimAngles.x) * 20.0f * min(sithTime_deltaSeconds, 0.02f) + jkSaber_aimAngles.x;
-				jkSaber_aimAngles.y = (angles.y - jkSaber_aimAngles.y) * 20.0f * min(sithTime_deltaSeconds, 0.02f) + jkSaber_aimAngles.y;
+				flex_t aimLerp = expf(-20.0f * sithTime_smoothDeltaSeconds);
+				jkSaber_aimAngles.x = angles.x + (jkSaber_aimAngles.x - angles.x) * aimLerp;
+				jkSaber_aimAngles.y = angles.y + (jkSaber_aimAngles.y - angles.y) * aimLerp;
 				// ignore roll, it gets weird
 				//jkSaber_aimAngles.z = (angles.z - jkSaber_aimAngles.z) * 8.0f * min(sithTime_deltaSeconds, 0.02f) + jkSaber_aimAngles.z;
 			
@@ -1553,9 +1558,10 @@ void jkPlayer_DrawPov()
 				rdMatrix_PreMultiply34(&viewMat, &autoAimMat);
 			}
 		}
-		jkSaber_aimVector.x = (aimVector.x - jkSaber_aimVector.x) * 20.0f * min(sithTime_deltaSeconds, 0.02f) + jkSaber_aimVector.x;
-		jkSaber_aimVector.y = (aimVector.y - jkSaber_aimVector.y) * 20.0f * min(sithTime_deltaSeconds, 0.02f) + jkSaber_aimVector.y;
-		jkSaber_aimVector.z = (aimVector.z - jkSaber_aimVector.z) * 20.0f * min(sithTime_deltaSeconds, 0.02f) + jkSaber_aimVector.z;
+		flex_t aimVecLerp = expf(-20.0f * sithTime_smoothDeltaSeconds); // todo: reuse aimLerp? or tweak teh value?
+		jkSaber_aimVector.x = aimVector.x + (jkSaber_aimVector.x - aimVector.x) * aimVecLerp;
+		jkSaber_aimVector.y = aimVector.y + (jkSaber_aimVector.y - aimVector.y) * aimVecLerp;
+		jkSaber_aimVector.z = aimVector.z + (jkSaber_aimVector.z - aimVector.z) * aimVecLerp;
 
 		// if we didn't end up with a target for auto aiming, check for what we're pointing at
 		if (!jkPlayer_crosshairTarget)
