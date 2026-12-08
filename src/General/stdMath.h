@@ -144,6 +144,13 @@ static inline flex_t stdMath_SmoothStep(flex_t edge0, flex_t edge1, flex_t v)
 	flex_t t = stdMath_Saturate((v - edge0) / (edge1 - edge0));
 	return t * t * (3.0f - 2.0f * t);
 }
+
+static inline flex_t stdMath_Wrap01(flex_t v)
+{
+	v -= stdMath_Floor(v);
+	return (v >= (flex_t)1.0) ? (flex_t)0.0 : v;
+}
+
 #define stdMath_Min(a,b) ((a)<(b)?(a):(b))
 #define stdMath_Max(a,b) ((a)>(b)?(a):(b))
 
