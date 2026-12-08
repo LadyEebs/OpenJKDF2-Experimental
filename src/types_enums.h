@@ -661,6 +661,30 @@ enum SITH_CONSTRAINT_FLAGS
 };
 #endif
 
+enum RDPUPPET_TRACK_STATUS
+{
+    RDPUPPET_TRACK_IN_USE        = 0x1,   // track is in use
+    RDPUPPET_TRACK_PLAYING       = 0x2,   // track is playing/blending
+    RDPUPPET_TRACK_FADEIN        = 0x4,   // track is fade in
+    RDPUPPET_TRACK_FADEOUT       = 0x8,   // track is fading out
+    RDPUPPET_TRACK_PAUSED        = 0x10,  // not advanced by fps (but can be advanced manually e.g. velocity or distance)
+    RDPUPPET_TRACK_REMOVE_AT_END = 0x20,  // kicks off a marker before removing the track
+    RDPUPPET_TRACK_HOLD_AT_END   = 0x40,  // hold the last frame of the animation when it ends
+    RDPUPPET_TRACK_FADE_AT_END   = 0x80,  // fade out when the animation end
+	RDPUPPET_TRACK_FADEOUT_KEEP  = 0x100, // keep the track after fading out
+    RDPUPPET_TRACK_MOTS_SKIP     = 0x200, // skipped entirely
+    RDPUPPET_TRACK_NOISE         = 0x1000, // track is a noise track (used for MOTS)
+};
+
+enum SITHANIMCLASS_ENTRY_FLAGS
+{
+    SITHANIMCLASS_ENTRY_VELOCITY      = 0x1, // velocity drives the animation
+	SITHANIMCLASS_ENTRY_REMOVE_AT_END = 0x2, // remove the animation when it ends (sets RDPUPPET_TRACK_REMOVE_AT_END)
+    SITHANIMCLASS_ENTRY_HOLD_AT_END   = 0x4, // hold the last frame of the animation when it ends (sets RDPUPPET_TRACK_HOLD_AT_END)
+    SITHANIMCLASS_ENTRY_REUSE         = 0x8, // reuse the animation if it is already playing
+    SITHANIMCLASS_ENTRY_NO_FADE       = 0x10, // don't fade in/out the animation
+    SITHANIMCLASS_ENTRY_FADE_AT_END   = 0x20, // fade out when the animation ends (sets RDPUPPET_TRACK_FADE_AT_END)
+};
 enum DSS_ID
 {
     DSS_THINGPOS  = 1,
