@@ -230,6 +230,9 @@ LABEL_39:
                             keyframe = &world->keyframes[v12];
                             if ( rdKeyframe_LoadEntry(keyframe_fpath, keyframe) )
                             {
+#ifdef ANIM_BLEND_V2
+								sithPuppet_CacheFootStepMarkers(keyframe);
+#endif
                                 keyframe->id = world->numKeyframesLoaded;
                                 if ( (world->level_type_maybe & 1) )
                                 {

@@ -45,6 +45,10 @@ int rdPuppet_RemoveTrack(rdPuppet *puppet, rdThing *rdthing);
 
 #ifdef ANIM_BLEND_V2
 void rdPuppet_ReleaseTrack(rdPuppet* puppet, int trackNum, flex_t fadeTime);
+
+int rdPuppet_SampleKeyframeNode(rdKeyframe* pKeyframe, rdHierarchyNode* pNode, flex_t frame, rdVector3* pOutPos, rdQuat* pOutRot);
+int rdPuppet_SetTrackKeyframe(rdPuppet* puppet, int trackNum, rdKeyframe* keyframe, int lowPri, int highPri);
+void rdPuppet_SetTrackWeight(rdPuppet* puppet, int trackNum, flex_t weight);
 #endif
 
 #ifdef PUPPET_PHYSICS

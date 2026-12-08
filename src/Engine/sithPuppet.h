@@ -55,6 +55,10 @@ void sithPuppet_ClearLook(sithThing* pThing);
 void sithPuppet_SetLookHasCogTarget(sithThing* pThing, int bHasCogTarget);
 #endif
 
+#ifdef ANIM_BLEND_V2
+void sithPuppet_CacheFootStepMarkers(rdKeyframe* keyframe);
+#endif
+
 #ifdef ANIMCLASS_NAMES
 void sithPuppet_DebugDrawJointNames(sithThing* pThing);
 #endif

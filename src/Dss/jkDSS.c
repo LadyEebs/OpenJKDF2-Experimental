@@ -831,8 +831,8 @@ void jkDSS_Sendx32(jkPlayerInfo *playerInfo)
                 NETMSG_PUSHS16(trackIter->highPri);
                 NETMSG_PUSHF32(trackIter->speed);
                 NETMSG_PUSHF32(trackIter->playSpeed);
-                NETMSG_PUSHF32(trackIter->field_120);
-                NETMSG_PUSHF32(trackIter->field_124);
+                NETMSG_PUSHF32(trackIter->curFrame);
+                NETMSG_PUSHF32(trackIter->prevFrame);
             }
             ++trackIter;
         }
@@ -876,8 +876,8 @@ int jkDSS_Processx32(sithCogMsg *msg)
                 trackIter->highPri = (int)NETMSG_POPS16();
                 trackIter->speed = NETMSG_POPF32();
                 trackIter->playSpeed = NETMSG_POPF32();
-                trackIter->field_120 = NETMSG_POPF32();
-                trackIter->field_124 = NETMSG_POPF32();
+                trackIter->curFrame = NETMSG_POPF32();
+                trackIter->prevFrame = NETMSG_POPF32();
             }
             ++trackIter;
         }

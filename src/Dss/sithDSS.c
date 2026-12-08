@@ -1001,8 +1001,8 @@ void sithDSS_SendSyncPuppet(sithThing *thing, DPID sendto_id, int mpFlags)
             NETMSG_PUSHS16(puppet->tracks[i].highPri);
             NETMSG_PUSHF32(puppet->tracks[i].speed);
             NETMSG_PUSHF32(puppet->tracks[i].playSpeed);
-            NETMSG_PUSHF32(puppet->tracks[i].field_120);
-            NETMSG_PUSHF32(puppet->tracks[i].field_124);
+            NETMSG_PUSHF32(puppet->tracks[i].curFrame);
+            NETMSG_PUSHF32(puppet->tracks[i].prevFrame);
         }
     }
     if ( thing->puppet )
@@ -1055,8 +1055,8 @@ int sithDSS_ProcessSyncPuppet(sithCogMsg *msg)
             rdpuppet->tracks[i].highPri = (int)NETMSG_POPS16();
             rdpuppet->tracks[i].speed = NETMSG_POPF32();
             rdpuppet->tracks[i].playSpeed = NETMSG_POPF32();
-            rdpuppet->tracks[i].field_120 = NETMSG_POPF32();
-            rdpuppet->tracks[i].field_124 = NETMSG_POPF32();
+            rdpuppet->tracks[i].curFrame = NETMSG_POPF32();
+            rdpuppet->tracks[i].prevFrame = NETMSG_POPF32();
 
             // Added: Fix lingering animations?
             if ( rdpuppet->tracks[i].status & 8) {

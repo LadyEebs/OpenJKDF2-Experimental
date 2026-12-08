@@ -30,7 +30,511 @@
 
 #ifdef PUPPET_PHYSICS
 #include "Modules/sith/Engine/sithRagdoll.h"
+#endif
 
+static const char* sithPuppet_animNames[43 + 2] = {
+	"--RESERVED--",
+	"stand",
+	"walk",
+	"run",
+	"walkback",
+	"strafeleft",
+	"straferight",
+	"death",
+	"fire",
+	"fire3",
+	"fire4",
+	"death2",
+	"hit",
+	"hit2",
+	"rising",
+	"toss",
+	"place",
+	"drop",
+	"fire2",
+	"fall",
+	"land",
+	"crouchforward",
+	"crouchback",
+	"activate",
+	"magic",
+	"choke",
+	"leap",
+	"jump",
+	"reserved",
+	"block",
+	"block2",
+	"turnleft",
+	"turnright",
+	"fidget",
+	"fidget2",
+	"magic2",
+	"magic3",
+	"victory",
+	"windup",
+	"holster",
+	"drawfists",
+	"drawgun",
+	"drawsaber",
+
+	// MOTS
+	"charge",
+	"buttpunch"
+};
+
+#ifdef ANIMCLASS_NAMES
+stdHashTable* sithPuppet_jointNamesToIdxHashtable = NULL;
+
+static const char* sithPuppet_jointNames[] =
+{
+	"head",
+	"neck",
+	"torso",
+	"weapon",
+	"weapon2",
+	"aim",
+	"aim2",
+	"turretpitch",
+	"turretyaw",
+	"free",
+};
+#endif
+
+enum MARKERS
+{
+	MARKER_STOP = 0,
+	MARKER_WALK_LEFT = 1,
+	MARKER_WALK_RIGHT = 2,
+	MARKER_AI_FIRE = 3,
+	MARKER_ENABLE_SABER_DAMAGE = 4,
+	MARKER_DISABLE_SABER_DAMAGE = 5,
+	MARKER_SWIM_LEFT = 6,
+	MARKER_TREAD_WATER = 7,
+	MARKER_RUN_LEFT = 8,
+	MARKER_RUN_RIGHT = 9,
+	MARKER_CORPSE_HIT = 10,
+	MARKER_JUMP_LOW = 11,
+	MARKER_JUMP_HIGH = 12,
+	MARKER_SWIM_RIGHT = 13,
+	MARKER_RESET_SABER_DAMAGE = 14,
+	MARKER_AI_LEAP = 15,
+	MARKER_AI_CHARGE = 16
+};
+
+#ifdef ANIM_BLEND_V2
+
+#define SITHLOCO_TRACK(i) (RDPUPPET_NUM_TRACKS + (i))
+
+static const int sithPuppet_locomotionAnims[SITHLOCO_NUM_ENTRIES] =
+{
+	SITH_ANIM_STAND,
+	SITH_ANIM_WALK,
+	SITH_ANIM_RUN,
+	SITH_ANIM_WALKBACK,
+	SITH_ANIM_STRAFELEFT,
+	SITH_ANIM_STRAFERIGHT,
+	SITH_ANIM_TURNLEFT,
+	SITH_ANIM_TURNRIGHT
+};
+
+static int sithPuppet_IsLeftFootStep(int marker)
+{
+	return marker == MARKER_WALK_LEFT || marker == MARKER_RUN_LEFT || marker == MARKER_SWIM_LEFT;
+}
+
+static int sithPuppet_IsRightFootStep(int marker)
+{
+	return marker == MARKER_WALK_RIGHT || marker == MARKER_RUN_RIGHT || marker == MARKER_SWIM_RIGHT;
+}
+
+// note: the markers are slightly behind the actual foot down in Kyle's animations but it works out mostly fine
+void sithPuppet_CacheFootStepMarkers(rdKeyframe* keyframe)
+{
+	keyframe->bHasFootSteps = 0;
+	keyframe->footStepLeft = 0.0f;
+	keyframe->footStepRight = 0.5f;
+
+	if (!keyframe->numFrames)
+		return;
+
+	int bFoundLeft = 0;
+	int bFoundRight = 0;
+	flex_t numFrames = (flex_t)keyframe->numFrames;
+
+	for (uint32_t i = 0; i < keyframe->numMarkers && i < 8; i++)
+	{
+		int marker = keyframe->markers.marker_int[i];
+		flex_t phase = stdMath_Wrap01(keyframe->markers.marker_float[i] / numFrames);
+
+		if (!bFoundLeft && sithPuppet_IsLeftFootStep(marker))
+		{
+			keyframe->footStepLeft = phase;
+			bFoundLeft = 1;
+		}
+		else if (!bFoundRight && sithPuppet_IsRightFootStep(marker))
+		{
+			keyframe->footStepRight = phase;
+			bFoundRight = 1;
+		}
+	}
+
+	if (bFoundLeft && bFoundRight && keyframe->footStepLeft != keyframe->footStepRight)
+		keyframe->bHasFootSteps = 1;
+}
+
+static int sithPuppet_IsLocomotionAnim(int anim)
+{
+	for (int i = 0; i < SITHLOCO_NUM_ENTRIES; i++)
+	{
+		if (sithPuppet_locomotionAnims[i] == anim)
+			return 1;
+	}
+	return 0;
+}
+
+// matches the trn speed of the original
+static flex_t sithPuppet_GetTurnAmount(sithThing* thing)
+{
+	// full turn for AI
+	if (thing->controlType == SITH_CT_AI && thing->actor)
+		return (thing->actor->flags & SITHAI_MODE_TURNING) ? -0.02f : 0.0f;
+
+	return thing->physicsParams.angVel.y * 0.0002f;
+}
+
+static void sithPuppet_GetLocomotionWeights(sithThing* thing, sithAnimclassMode* pMode, int anim, const rdVector3* pLocalVel, flex_t* pOutWeights)
+{
+	_memset(pOutWeights, 0, sizeof(flex_t) * SITHLOCO_NUM_ENTRIES);
+
+	// todo: should these be in engine_config.h? they're tweaked to match the original...
+	const flex_t moveFull = 0.3f;  // speed where moving fully replaces idle
+	const flex_t walkSpeed = 0.5f; // walk to run crossover
+	const flex_t runSpeed = 1.5f; // speed where running fully replaces walking
+	const flex_t turnStart = 0.01f; // speed where turning starts to blend in
+	const flex_t turnFull = 0.02f; // speed where turning fully replaces idle
+
+	flex_t speed = rdVector_Len2(pLocalVel); // truncated to XY
+	flex_t moveWeight = stdMath_Saturate(speed / moveFull);
+	flex_t runWeight = stdMath_Saturate((speed - walkSpeed) / (runSpeed - walkSpeed));
+	flex_t restWeight = 1.0f - moveWeight;
+
+	// at rest the animation is split between idle and turning in place
+	flex_t turn = sithPuppet_GetTurnAmount(thing);
+	flex_t turnWeight = stdMath_SmoothStep(turnStart, turnFull, stdMath_Fabs(turn));
+	int turnEntry = (turn > 0.0f) ? SITHLOCO_TURNRIGHT : SITHLOCO_TURNLEFT;
+	if (!pMode->keyframe[sithPuppet_locomotionAnims[turnEntry]].keyframe)
+		turnWeight = 0.0f;
+
+	pOutWeights[turnEntry] = restWeight * turnWeight;
+	pOutWeights[SITHLOCO_IDLE] = restWeight * (1.0f - turnWeight);
+
+	if (speed <= 1e-3f)
+		return;
+
+	// Kyle's strafe keyframes always have the left foot forward so they can't be mixed with run/walk :(
+	// instead branch on the animation and set the weights by hand instead of weighing them by velocity/motion
+	if (anim == SITH_ANIM_STRAFELEFT)
+	{
+		pOutWeights[SITHLOCO_LEFT] = moveWeight;
+	}
+	else if (anim == SITH_ANIM_STRAFERIGHT)
+	{
+		pOutWeights[SITHLOCO_RIGHT] = moveWeight;
+	}
+	else if (pLocalVel->y >= 0.0f)
+	{
+		pOutWeights[SITHLOCO_WALK] = moveWeight * (1.0f - runWeight);
+		pOutWeights[SITHLOCO_RUN] = moveWeight * runWeight;
+	}
+	else
+	{
+		pOutWeights[SITHLOCO_BACK] = moveWeight;
+	}
+}
+
+// this is a really gross brute force search function to find the gait whos leg pose is closest to the idle pose
+// it's needed to match the feet as we move forward, preventing the feet from swinging outward in just a few frames
+static flex_t sithPuppet_FindIdleMatchGait(sithThing* pThing, rdKeyframe* pIdle, rdKeyframe* pMove, flex_t idleFrame)
+{
+	if (!pIdle || !pMove || !pMove->numFrames)
+		return 0.0f;
+
+#ifdef PUPPET_PHYSICS
+	// leg joints come from the ragdoll definition, same as the foot IK
+	if (!pThing->animclass || !pThing->animclass->ragdoll)
+		return 0.0f;
+
+	// todo: cache these...
+	static const char* legNames[] = {
+		"lthigh",
+		"rthigh",
+		"lcalf",
+		"rcalf"
+	};
+
+	int legJoints[ARRAY_SIZE(legNames)];
+	int hasLegs = 0;
+	for (int i = 0; i < (int)ARRAY_SIZE(legNames); i++)
+	{
+		legJoints[i] = sithPuppet_ResolveJoint(pThing, -1, legNames[i]);
+		if (legJoints[i] >= 0)
+			hasLegs = 1;
+	}
+
+	if (!hasLegs)
+		return 0.0f;
+
+	// sample across the key (ew)
+	const int numSteps = 32;
+
+	flex_t bestGait = 0.0f;
+	flex_t bestScore = -1.0f;
+	for (int i = 0; i < numSteps; i++)
+	{
+		flex_t gait = (flex_t)i / (flex_t)numSteps;
+		flex_t moveFrame = rdKeyframe_GaitToPhase(pMove, gait) * (flex_t)pMove->numFrames;
+		flex_t score = 0.0f;
+
+		for (int j = 0; j < (int)ARRAY_SIZE(legJoints); j++)
+		{
+			int nodeIdx = legJoints[j];
+			if (nodeIdx < 0)
+				continue;
+
+			rdHierarchyNode node = {0};
+			node.idx = nodeIdx;
+
+			rdVector3 idlePos;
+			rdQuat idleRot;
+			if (!rdPuppet_SampleKeyframeNode(pIdle, &node, idleFrame, &idlePos, &idleRot))
+				continue;
+
+			rdVector3 movePos;
+			rdQuat moveRot;
+			if (!rdPuppet_SampleKeyframeNode(pMove, &node, moveFrame, &movePos, &moveRot))
+				continue;
+
+			score += stdMath_Fabs(rdQuat_Dot(&idleRot, &moveRot));
+		}
+
+		if (score > bestScore)
+		{
+			bestScore = score;
+			bestGait = gait;
+		}
+	}
+	return bestGait;
+#else
+	return 0.0f;
+#endif
+}
+
+// each locomotion keyframe plays in its own track, weighted by playSpeed
+static void sithPuppet_UpdateLocomotionWeights(sithThing* pThing, const flex_t* pWeights, flex_t deltaSeconds)
+{
+	sithPuppet* pPuppet = pThing->puppet;
+	rdPuppet* pRdThing = pThing->rdthing.puppet;
+	sithAnimclassMode* pMode = &pThing->animclass->modes[pPuppet->majorMode];
+
+	const flex_t blendWeight = 1.0f - expf(-deltaSeconds / 0.1f);
+
+	int dominant = -1;
+	flex_t dominantWeight = 0.0f;
+	flex_t restWeight = 0.0f;
+	for (int i = 0; i < SITHLOCO_NUM_ENTRIES; i++)
+	{
+		int track = SITHLOCO_TRACK(i);
+
+		sithAnimclassEntry* pEntry = &pMode->keyframe[sithPuppet_locomotionAnims[i]];
+		
+		// set the track keyframe if it changed, or clear it if the weight is 0
+		rdKeyframe* pKeyframe = (pWeights[i] > 0.0f || pRdThing->tracks[track].keyframe) ? pEntry->keyframe : NULL;
+
+		// a mode change (switching weapons) swaps the keyframe of a playing slot and causes the gait to reset so we need to transfer that to avoid restarting at frame 0/weight 0
+		rdKeyframe* pOldKeyframe = pRdThing->tracks[track].keyframe;
+		int bSwapping = pOldKeyframe && pKeyframe && pOldKeyframe != pKeyframe && pOldKeyframe->numFrames && pKeyframe->numFrames;
+		flex_t oldWeight = pRdThing->tracks[track].playSpeed;
+		flex_t oldGait = bSwapping ? rdKeyframe_PhaseToGait(pOldKeyframe, pRdThing->tracks[track].curFrame / (flex_t)pOldKeyframe->numFrames) : 0.0f;
+
+		rdPuppet_SetTrackKeyframe(pRdThing, track, pKeyframe, pEntry->lowPri, pEntry->highPri);
+
+		if (bSwapping)
+		{
+			rdPuppetTrack* pSwapped = &pRdThing->tracks[track];
+			flex_t frame = rdKeyframe_GaitToPhase(pKeyframe, oldGait) * (flex_t)pKeyframe->numFrames;
+			pSwapped->curFrame = frame;
+			pSwapped->prevFrame = frame; // don't fire the markers we skipped over
+			pSwapped->playSpeed = oldWeight;
+		}
+
+		// if the track ended up empty, skip it
+		rdPuppetTrack* pTrack = &pRdThing->tracks[track];
+		if (!pTrack->keyframe)
+			continue;
+
+		// entry flags, same meaning as in sithPuppet_StartKey
+		int isVelocity = (pEntry->flags & SITHANIMCLASS_ENTRY_VELOCITY) != 0;
+		if (isVelocity)
+			pTrack->status |= RDPUPPET_TRACK_PAUSED; // advanced by distance in sithPuppet_Tick
+		else
+			pTrack->status &= ~RDPUPPET_TRACK_PAUSED; // advanced by fps
+
+		flex_t w = (pEntry->flags & SITHANIMCLASS_ENTRY_NO_FADE) ? pWeights[i] : stdMath_Lerp(pTrack->playSpeed, pWeights[i], blendWeight);
+		if (w < 0.001f && pWeights[i] <= 0.0f)
+		{
+			rdPuppet_SetTrackKeyframe(pRdThing, track, NULL, 0, 0);
+			continue;
+		}
+
+		rdPuppet_SetTrackWeight(pRdThing, track, w);
+
+		if (!isVelocity)
+		{
+			restWeight += w;
+		}
+		else if (w > dominantWeight)
+		{
+			dominantWeight = w;
+			dominant = i;
+		}
+	}
+
+	// starting to move from rest, pick the gait closest to the idle pose so the legs don't snap
+	int newDominant = (dominant >= 0) ? SITHLOCO_TRACK(dominant) : -1;
+	if (newDominant >= 0 && pPuppet->locoTrack < 0 && pRdThing->tracks[newDominant].playSpeed < 0.1f && pRdThing->tracks[SITHLOCO_TRACK(SITHLOCO_IDLE)].keyframe)
+	{
+		rdPuppetTrack* pIdle = &pRdThing->tracks[SITHLOCO_TRACK(SITHLOCO_IDLE)];
+		rdPuppetTrack* pMove = &pRdThing->tracks[newDominant];
+
+		// todo: we need a better way to do this...
+		flex_t gait = sithPuppet_FindIdleMatchGait(pThing, pIdle->keyframe, pMove->keyframe, pIdle->curFrame);
+		flex_t frame = rdKeyframe_GaitToPhase(pMove->keyframe, gait) * (flex_t)pMove->keyframe->numFrames;
+		pMove->curFrame = frame;
+		pMove->prevFrame = frame;
+	}
+
+	// only the dominant moving track triggers footstep markers/callbacks
+	for (int i = 0; i < SITHLOCO_NUM_ENTRIES; i++)
+	{
+		if (i == dominant)
+			pRdThing->tracks[SITHLOCO_TRACK(i)].callback = sithPuppet_DefaultCallback;
+		else
+			pRdThing->tracks[SITHLOCO_TRACK(i)].callback = NULL;
+	}
+
+	pPuppet->locoTrack = newDominant;
+}
+
+static int sithPuppet_UpdateLocomotion(sithThing* pThing, int anim, const rdVector3* pLocalVel)
+{
+	if (!jkPlayer_smoothAnims)
+		return 0;
+
+	flex_t weights[SITHLOCO_NUM_ENTRIES] = {0};
+
+	sithPuppet* pPuppet = pThing->puppet;
+	if (!sithPuppet_IsLocomotionAnim(anim))
+	{
+		sithPuppet_UpdateLocomotionWeights(pThing, weights, sithTime_deltaSeconds);
+		return 0;
+	}
+
+	sithAnimclassMode* pMode = &pThing->animclass->modes[pPuppet->majorMode];
+
+	sithPuppet_GetLocomotionWeights(pThing, pMode, anim, pLocalVel, weights);
+	sithPuppet_UpdateLocomotionWeights(pThing, weights, sithTime_deltaSeconds);
+
+	// the original tracks fade out whatever they were playing
+	rdPuppet* pRdThing = pThing->rdthing.puppet;
+	if (pPuppet->otherTrack >= 0)
+	{
+		if (pRdThing->tracks[pPuppet->otherTrack].keyframe)
+			rdPuppet_ReleaseTrack(pRdThing, pPuppet->otherTrack, 0.2f);
+
+		pPuppet->otherTrack = -1;
+	}
+
+	// moving cancels fidgets
+	int bIsResting = (anim == SITH_ANIM_STAND || anim == SITH_ANIM_TURNLEFT || anim == SITH_ANIM_TURNRIGHT);
+	if (!bIsResting && pPuppet->currentTrack >= 0)
+	{
+		if (pRdThing->tracks[pPuppet->currentTrack].keyframe)
+			rdPuppet_ReleaseTrack(pRdThing, pPuppet->currentTrack, 0.1f);
+
+		pPuppet->currentTrack = -1;
+	}
+
+	if (pPuppet->playingAnim != &pMode->keyframe[anim])
+		pPuppet->animStartedMs = sithTime_curMs;
+
+	pPuppet->currentAnimation = anim;
+	pPuppet->playingAnim = &pMode->keyframe[anim];
+	return 1;
+}
+
+static int sithPuppet_IsLocomotionKeyframe(sithAnimclassMode* pMode, rdKeyframe* pKeyframe)
+{
+	static const int anims[] =
+	{
+		SITH_ANIM_WALK,
+		SITH_ANIM_RUN,
+		SITH_ANIM_WALKBACK,
+		SITH_ANIM_STRAFELEFT,
+		SITH_ANIM_STRAFERIGHT
+	};	
+	
+	if (!pKeyframe)
+		return 0;
+
+	for (int i = 0; i < (int)(sizeof(anims) / sizeof(anims[0])); i++)
+	{
+		if (pMode->keyframe[anims[i]].keyframe == pKeyframe)
+			return 1;
+	}
+
+	return 0;
+}
+
+static void sithPuppet_SyncLocomotion(sithThing* pThing, int activeTrack)
+{
+	rdPuppet* pRdThing = pThing->rdthing.puppet;
+	rdKeyframe* pKeyframe = pRdThing->tracks[activeTrack].keyframe;
+	sithAnimclassMode* pMode = &pThing->animclass->modes[pThing->puppet->majorMode];
+	if (!pKeyframe || !pKeyframe->numFrames || !sithPuppet_IsLocomotionKeyframe(pMode, pKeyframe))
+		return;
+
+	flex_t gait = rdKeyframe_PhaseToGait(pKeyframe, pRdThing->tracks[activeTrack].curFrame / (flex_t)pKeyframe->numFrames);
+	for (int i = 0; i < RDPUPPET_MAX_TRACKS; i++)
+	{
+		rdPuppetTrack* pTrack = &pRdThing->tracks[i];
+		if (i == activeTrack)
+			continue;
+
+		// skip tracks that aren't locomotion or are timed
+		if (i < RDPUPPET_NUM_TRACKS ? (!(pTrack->status & RDPUPPET_TRACK_FADEOUT) || pTrack->speed != 0.0f) : !(pTrack->status & RDPUPPET_TRACK_PAUSED))
+			continue;
+
+		if (!pTrack->keyframe || !pTrack->keyframe->numFrames || !sithPuppet_IsLocomotionKeyframe(pMode, pTrack->keyframe))
+			continue;
+
+		flex_t numFrames = (flex_t)pTrack->keyframe->numFrames;
+		flex_t delta = rdKeyframe_GaitToPhase(pTrack->keyframe, gait) * numFrames - pTrack->prevFrame;
+		if (delta < 0.0f)
+			delta += numFrames;
+
+		if (delta <= 0.0f)
+			continue;
+
+		// hack: temporarily unhook the callback so the markers don't fire
+		rdPuppetTrackCallback_t callback = pTrack->callback;
+		pTrack->callback = NULL;
+		rdPuppet_AdvanceTrack(pRdThing, i, delta);
+		pTrack->callback = callback;
+	}
+}
+#endif
+
+#ifdef PUPPET_PHYSICS
 static void sithPuppet_GetJointPos(rdThing* pThing, int nodeIdx, rdVector3* pOut)
 {
 	rdVector3 negPivot;
@@ -115,8 +619,8 @@ static flex_t sithPuppet_FootGroundOffset(sithThing* pThing, const rdVector3* pF
 		standHeight = sithPhysics_ThingGetInsertOffsetZ(pThing);
 	}
 
-	flex_t maxDist = standHeight + footIKOffset + 0.05f;
 	rdVector3 footNormal;
+	flex_t maxDist = standHeight + footIKOffset + 0.05f;
 	flex_t hitDist = sithPuppet_TraceGround(pFootSector, pThing, &start, &down, maxDist, &footNormal);
 	if (hitDist < 0.0f)
 		return 0.0f;
@@ -596,95 +1100,6 @@ void sithPuppet_TickLook(sithThing* pThing, flex_t deltaSeconds)
 }
 #endif
 
-static const char* sithPuppet_animNames[43+2] = {
-    "--RESERVED--",
-    "stand",
-    "walk",
-    "run",
-    "walkback",
-    "strafeleft",
-    "straferight",
-    "death",
-    "fire",
-    "fire3",
-    "fire4",
-    "death2",
-    "hit",
-    "hit2",
-    "rising",
-    "toss",
-    "place",
-    "drop",
-    "fire2",
-    "fall",
-    "land",
-    "crouchforward",
-    "crouchback",
-    "activate",
-    "magic",
-    "choke",
-    "leap",
-    "jump",
-    "reserved",
-    "block",
-    "block2",
-    "turnleft",
-    "turnright",
-    "fidget",
-    "fidget2",
-    "magic2",
-    "magic3",
-    "victory",
-    "windup",
-    "holster",
-    "drawfists",
-    "drawgun",
-    "drawsaber",
-
-    // MOTS
-    "charge",
-    "buttpunch"
-};
-
-#ifdef ANIMCLASS_NAMES
-stdHashTable* sithPuppet_jointNamesToIdxHashtable = NULL;
-
-static const char* sithPuppet_jointNames[] =
-{
-	"head",
-	"neck",
-	"torso",
-	"weapon",
-	"weapon2",
-	"aim",
-	"aim2",
-	"turretpitch",
-	"turretyaw",
-	"free",
-};
-#endif
-
-enum MARKERS
-{
-	MARKER_STOP                 = 0,
-	MARKER_WALK_LEFT            = 1,
-	MARKER_WALK_RIGHT           = 2,
-	MARKER_AI_FIRE              = 3,
-	MARKER_ENABLE_SABER_DAMAGE  = 4,
-	MARKER_DISABLE_SABER_DAMAGE = 5,
-	MARKER_SWIM_LEFT            = 6,
-	MARKER_TREAD_WATER          = 7,
-	MARKER_RUN_LEFT             = 8,
-	MARKER_RUN_RIGHT            = 9,
-	MARKER_CORPSE_HIT           = 10,
-	MARKER_JUMP_LOW             = 11,
-	MARKER_JUMP_HIGH            = 12,
-	MARKER_SWIM_RIGHT           = 13,
-	MARKER_RESET_SABER_DAMAGE   = 14,
-	MARKER_AI_LEAP              = 15,
-	MARKER_AI_CHARGE            = 16
-};
-
 int sithPuppet_Startup()
 {
     sithPuppet_hashtable = stdHashTable_New(64);
@@ -775,6 +1190,9 @@ sithPuppet* sithPuppet_NewEntry(sithThing *thing)
         result->field_18 = -1;
         result->currentTrack = -1;
     }
+#ifdef ANIM_BLEND_V2
+	result->locoTrack = -1;
+#endif
     return result;
 }
 
@@ -800,6 +1218,9 @@ void sithPuppet_sub_4E4760(sithThing *thing, int a2)
             {
                 puppet->field_4 = a2;
                 puppet->majorMode = puppet->field_0 + 3 * a2;
+#ifdef ANIM_BLEND_V2
+				puppet->locoTrack = -1;
+#endif
             }
         }
     }
@@ -915,7 +1336,8 @@ void sithPuppet_ResetTrack(sithThing *puppet)
     unsigned int trackNum; // esi
     sithPuppet *v2; // eax
 
-    for ( trackNum = 0; trackNum < 4; ++trackNum )
+	// todo: should we reset the locomotion tracks here too?
+    for ( trackNum = 0; trackNum < RDPUPPET_NUM_TRACKS; ++trackNum )
         rdPuppet_ResetTrack(puppet->rdthing.puppet, trackNum);
     v2 = puppet->puppet;
     v2->playingAnim = NULL;
@@ -957,6 +1379,16 @@ void sithPuppet_Tick(sithThing *thing, flex_t deltaSeconds)
 			v3 = sithPuppet_sub_4E4380(thing);
 			v4 = thing->puppet;
 			v5 = v4->playingAnim;
+#ifdef ANIM_BLEND_V2
+			if (jkPlayer_smoothAnims && v4->locoTrack >= 0)
+			{
+				// the dominant locomotion track is advanced by distance/velocity, the others follow
+				flex_t dist = stdMath_Fabs(v3 * deltaSeconds) * 280.0f;
+				rdPuppet_AdvanceTrack(thing->rdthing.puppet, v4->locoTrack, dist);
+				sithPuppet_SyncLocomotion(thing, v4->locoTrack);
+			}
+			else
+#endif
 			if ( v5 )
 			{
 				if ( (v5->flags & SITHANIMCLASS_ENTRY_VELOCITY) != 0 )
@@ -976,7 +1408,10 @@ void sithPuppet_Tick(sithThing *thing, flex_t deltaSeconds)
 			sithPuppet_FidgetAnim(thing);
         }
 	#ifdef PUPPET_PHYSICS
-		if (jkPlayer_smoothAnims && (thing->type == SITH_THING_ACTOR || thing->type == SITH_THING_PLAYER))
+	#ifdef ANIM_BLEND_V2
+		if(jkPlayer_smoothAnims)
+	#endif
+		if ((thing->type == SITH_THING_ACTOR || thing->type == SITH_THING_PLAYER))
 		{
 			sithPuppet_UpdateLookTarget(thing);
 			sithPuppet_TickLook(thing, deltaSeconds);
@@ -1029,6 +1464,7 @@ flex_t sithPuppet_sub_4E4380(sithThing *thing)
     flex_t thinga; // [esp+24h] [ebp+4h]
 
     v23 = 0.5;
+	rdVector_Zero3(&a1a); // Added: was read uninitialized when not moving
     if ( !thing->sector
       || rdVector_IsZero3(&thing->physicsParams.vel) )
     {
@@ -1076,6 +1512,9 @@ flex_t sithPuppet_sub_4E4380(sithThing *thing)
                 {
                     v12->field_4 = SITH_ANIM_STAND;
                     v12->majorMode = v12->field_0 + 3;
+#ifdef ANIM_BLEND_V2
+					v12->locoTrack = -1;
+#endif
                 }
             }
         }
@@ -1093,6 +1532,9 @@ flex_t sithPuppet_sub_4E4380(sithThing *thing)
                 {
                     thing->puppet->field_4 = 0;
                     thing->puppet->majorMode = thing->puppet->field_0;
+#ifdef ANIM_BLEND_V2
+					thing->puppet->locoTrack = -1;
+#endif
                 }
             }
         }
@@ -1119,23 +1561,8 @@ flex_t sithPuppet_sub_4E4380(sithThing *thing)
         {
             thinga = thing->physicsParams.angVel.y * 0.0002;
 #ifdef ANIM_BLEND_V2
-            // hack so we don't ping-pong between standing and turning whem slowly turning
-            if ( jkPlayer_smoothAnims && thing->puppet )
-            {
-                int curAnim = thing->puppet->currentAnimation;
-                if ( curAnim == SITH_ANIM_TURNLEFT || curAnim == SITH_ANIM_TURNRIGHT )
-                {
-					// check if we're still turning in the same direction or if we just started turning and it hasn't been long enough to switch yet
-                    int stillTurning = (curAnim == SITH_ANIM_TURNRIGHT) ? (thinga > 0.003) : (thinga < -0.003);
-                    int justStarted = (sithTime_curMs - (uint32_t)thing->puppet->animStartedMs < 300);
-                    if (stillTurning || justStarted)
-                    {
-						// keep the animation and jump ahead
-                        anim = curAnim;
-                        goto LABEL_51;
-                    }
-                }
-            }
+			// don't throttle when smooth anims is on
+			if ( !jkPlayer_smoothAnims )
 #endif
             if ( (((jkPlayer_currentTickIdx & 0xFF) + (thing->thingIdx & 0xFF)) & 3) != 0 )
                 return thinga;
@@ -1192,6 +1619,10 @@ flex_t sithPuppet_sub_4E4380(sithThing *thing)
         anim = SITH_ANIM_STRAFERIGHT;
     }
 LABEL_51:
+#ifdef ANIM_BLEND_V2
+	if (sithPuppet_UpdateLocomotion(thing, anim, &a1a))
+		return thinga;
+#endif
     v18 = thing->puppet;
     v18->currentAnimation = anim;
     v19 = &v11->modes[v18->majorMode].keyframe[anim];
@@ -1221,23 +1652,6 @@ LABEL_60:
     return thinga;
 }
 
-#ifdef ANIM_BLEND_V2
-static int sithPuppet_IsLocomotionEntry(sithThing* thing, sithAnimclassEntry* entry)
-{
-    if (!entry || !thing->animclass || !thing->puppet)
-        return 0;
-
-    sithAnimclassMode* pMode = &thing->animclass->modes[thing->puppet->majorMode];
-    return entry == &pMode->keyframe[SITH_ANIM_WALK]
-        || entry == &pMode->keyframe[SITH_ANIM_RUN]
-        || entry == &pMode->keyframe[SITH_ANIM_WALKBACK]
-		|| entry == &pMode->keyframe[SITH_ANIM_STRAFELEFT]
-		|| entry == &pMode->keyframe[SITH_ANIM_STRAFERIGHT]
-		|| entry == &pMode->keyframe[SITH_ANIM_TURNLEFT]
-		|| entry == &pMode->keyframe[SITH_ANIM_TURNRIGHT];
-}
-#endif
-
 void sithPuppet_sub_4E4A20(sithThing *thing, sithAnimclassEntry *animClass)
 {
     rdPuppet *rdPup; // ecx
@@ -1254,13 +1668,6 @@ void sithPuppet_sub_4E4A20(sithThing *thing, sithAnimclassEntry *animClass)
         v4 = &sithPup->playingAnim->keyframe;
         if ( !v4 || *v4 != animClass->keyframe )
         {
-#ifdef ANIM_BLEND_V2
-            // ease into/out of walk and run instead of snapping
-            flex_t fadeTime = 0.1f;
-			int isLocomotionBlend = jkPlayer_smoothAnims && (sithPuppet_IsLocomotionEntry(thing, animClass) || sithPuppet_IsLocomotionEntry(thing, sithPup->playingAnim));
-            if (isLocomotionBlend)
-                fadeTime = 0.25f;
-#endif
             sithPup->animStartedMs = sithTime_curMs;
             v5 = sithPup->currentTrack;
             if ( v5 >= 0 )
@@ -1268,7 +1675,10 @@ void sithPuppet_sub_4E4A20(sithThing *thing, sithAnimclassEntry *animClass)
                 if ( rdPup->tracks[v5].keyframe )
 				{
 #ifdef ANIM_BLEND_V2
-					rdPuppet_ReleaseTrack(rdPup, v5, fadeTime); // fade instead of pop
+					if (jkPlayer_smoothAnims)
+						rdPuppet_ReleaseTrack(rdPup, v5, 0.1); // fade instead of pop
+					else
+						rdPuppet_ResetTrack(rdPup, v5);
 #else
                     rdPuppet_ResetTrack(rdPup, v5);
 #endif
@@ -1282,11 +1692,7 @@ void sithPuppet_sub_4E4A20(sithThing *thing, sithAnimclassEntry *animClass)
             {
                 v7 = thing->rdthing.puppet;
                 if ( v7->tracks[v6].keyframe )
-#ifdef ANIM_BLEND_V2
-                    rdPuppet_FadeOutTrack(v7, v6, fadeTime);
-#else
                     rdPuppet_FadeOutTrack(v7, v6, 0.1);
-#endif
                 sithPup = thing->puppet;
                 sithPup->otherTrack = -1;
             }
@@ -1300,10 +1706,6 @@ void sithPuppet_sub_4E4A20(sithThing *thing, sithAnimclassEntry *animClass)
                                           animClass->highPri,
                                           animClass->flags,
                                           sithPuppet_DefaultCallback);
-#ifdef ANIM_BLEND_V2
-                if (sithPup->otherTrack >= 0 && isLocomotionBlend && (animClass->flags & 0x10) == 0)
-                    rdPuppet_FadeInTrack(thing->rdthing.puppet, sithPup->otherTrack, fadeTime);
-#endif
             }
         }
         sithPup->playingAnim = animClass;
@@ -1500,6 +1902,9 @@ void sithPuppet_SetArmedMode(sithThing *thing, int mode)
         v2 = thing->puppet;
         v2->field_0 = mode;
         v2->majorMode = mode + 2 * v2->field_4 + v2->field_4;
+#ifdef ANIM_BLEND_V2
+		v2->locoTrack = -1;
+#endif
     }
 }
 

@@ -22,4 +22,9 @@ int rdKeyframe_Write(char *out_fpath, rdKeyframe *keyframe, char *creation_metho
 void rdKeyframe_FreeEntry(rdKeyframe *keyframe);
 void rdKeyframe_FreeJoints(rdKeyframe *keyframe);
 
+#ifdef ANIM_BLEND_V2
+flex_t rdKeyframe_PhaseToGait(const rdKeyframe* keyframe, flex_t phase);
+flex_t rdKeyframe_GaitToPhase(const rdKeyframe* keyframe, flex_t gait);
+#endif
+
 #endif // _RDKEYFRAME_H

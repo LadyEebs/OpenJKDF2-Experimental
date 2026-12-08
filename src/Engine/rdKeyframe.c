@@ -4,6 +4,7 @@
 #include "General/stdConffile.h"
 #include "General/stdString.h"
 #include "General/crc32.h"
+#include "General/stdMath.h"
 #include "stdPlatform.h"
 #include "Win95/std.h"
 #include "jk.h"
@@ -394,3 +395,39 @@ void rdKeyframe_FreeJoints(rdKeyframe *keyframe)
     rdroid_pHS->free(keyframe->paJoints);
     keyframe->paJoints = NULL;
 }
+
+
+#ifdef ANIM_BLEND_V2
+// gait = normalized cycle, 0 = left, 0.5 = right
+flex_t rdKeyframe_PhaseToGait(const rdKeyframe* pKeyframe, flex_t phase)
+{
+	phase = stdMath_Wrap01(phase);
+	if (!pKeyframe || !pKeyframe->bHasFootSteps)
+		return phase;
+
+	flex_t fromLeft = stdMath_Wrap01(phase - pKeyframe->footStepLeft);
+	flex_t leftToRight = stdMath_Wrap01(pKeyframe->footStepRight - pKeyframe->footStepLeft);
+
+	if (fromLeft < leftToRight)
+		return 0.5f * (fromLeft / leftToRight);
+
+	return 0.5f * ((fromLeft - leftToRight) / (1.0f - leftToRight)) + 0.5f;
+}
+
+flex_t rdKeyframe_GaitToPhase(const rdKeyframe* pKeyframe, flex_t gait)
+{
+	gait = stdMath_Wrap01(gait);
+	if (!pKeyframe || !pKeyframe->bHasFootSteps)
+		return gait;
+
+	flex_t leftToRight = stdMath_Wrap01(pKeyframe->footStepRight - pKeyframe->footStepLeft);
+
+	flex_t fromLeft;
+	if (gait < 0.5f)
+		fromLeft = (gait * 2.0f) * leftToRight;
+	else
+		fromLeft = leftToRight + (gait * 2.0f - 1.0f) * (1.0f - leftToRight);
+
+	return stdMath_Wrap01(fromLeft + pKeyframe->footStepLeft);
+}
+#endif

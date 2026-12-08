@@ -685,6 +685,22 @@ enum SITHANIMCLASS_ENTRY_FLAGS
     SITHANIMCLASS_ENTRY_NO_FADE       = 0x10, // don't fade in/out the animation
     SITHANIMCLASS_ENTRY_FADE_AT_END   = 0x20, // fade out when the animation ends (sets RDPUPPET_TRACK_FADE_AT_END)
 };
+
+#ifdef ANIM_BLEND_V2
+enum sithPuppet_LocomotionEntry
+{
+	SITHLOCO_IDLE,
+	SITHLOCO_WALK,
+	SITHLOCO_RUN,
+	SITHLOCO_BACK,
+	SITHLOCO_LEFT,
+	SITHLOCO_RIGHT,
+	SITHLOCO_TURNLEFT,
+	SITHLOCO_TURNRIGHT,
+	SITHLOCO_NUM_ENTRIES
+};
+#endif
+
 enum DSS_ID
 {
     DSS_THINGPOS  = 1,

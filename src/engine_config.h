@@ -464,7 +464,13 @@
 #define STDGOB_MAX_GOBS (64)
 #endif
 
-#define RDPUPPET_MAX_TRACKS (4)
+#define RDPUPPET_NUM_TRACKS (4)
+#ifdef ANIM_BLEND_V2
+#define RDPUPPET_MAX_TRACKS (RDPUPPET_NUM_TRACKS + 8) // 8 extra locomotion tracks
+
+#else
+#define RDPUPPET_MAX_TRACKS (RDPUPPET_NUM_TRACKS)
+#endif
 #define RDPUPPET_MAX_NODES (64)
 
 #ifdef SDL2_RENDER

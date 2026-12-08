@@ -821,6 +821,11 @@ typedef struct rdKeyframe
     rdJoint* paJoints;
     uint32_t numMarkers;
     rdMarkers markers;
+#ifdef ANIM_BLEND_V2
+    int32_t bHasFootSteps;
+    flex_t footStepLeft;
+    flex_t footStepRight;
+#endif
 } rdKeyframe;
 
 typedef struct rdClipFrustum
@@ -1799,6 +1804,9 @@ struct sithPuppet
     int32_t field_18;
     int32_t currentTrack;
     int32_t animStartedMs;
+#ifdef ANIM_BLEND_V2
+	int32_t locoTrack;
+#endif
 #ifdef PUPPET_PHYSICS
 	sithPuppetLookAt lookAt;
 #endif
@@ -3154,8 +3162,8 @@ typedef struct rdPuppetTrack
     flex_t playSpeed;
     flex_t fadeSpeed;
     uint32_t nodes[64];
-    flex_t field_120;
-    flex_t field_124;
+    flex_t curFrame;
+    flex_t prevFrame;
     rdKeyframe *keyframe;
     rdPuppetTrackCallback_t callback;
     int32_t field_130;
@@ -3165,7 +3173,7 @@ typedef struct rdPuppet
 {
     uint32_t paused;
     rdThing *rdthing;
-    rdPuppetTrack tracks[4];
+	rdPuppetTrack tracks[RDPUPPET_MAX_TRACKS];
 } rdPuppet;
 
 #ifdef ANIM_BLEND_V2

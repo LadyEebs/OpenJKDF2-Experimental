@@ -117,6 +117,10 @@ rdKeyframe* sithKeyFrame_LoadEntry(const char *fpath)
     if ( !rdKeyframe_LoadEntry(key_fpath, keyframe) )
         return NULL;
 
+#ifdef ANIM_BLEND_V2
+	sithPuppet_CacheFootStepMarkers(keyframe);
+#endif
+
     keyframe->id = world->numKeyframesLoaded;
     if ((world->level_type_maybe & 1) || world == sithWorld_pStatic) // Added: check world ptr just in case?
     {
