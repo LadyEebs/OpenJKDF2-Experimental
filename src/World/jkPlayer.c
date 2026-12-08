@@ -1341,6 +1341,7 @@ void jkPlayer_DrawPov()
 			flex_t rotLerp= expf(-10.f * sithTime_smoothDeltaSeconds);
 			jkSaber_rotateVec.x = rotVelNorm.x + (lastRotVelNorm.x - rotVelNorm.x) * rotLerp;
 			jkSaber_rotateVec.y = rotVelNorm.y + (lastRotVelNorm.y - rotVelNorm.y) * rotLerp;
+			jkSaber_rotateVec.z = rotVelNorm.z + (lastRotVelNorm.z - rotVelNorm.z) * rotLerp;
 			lastRotVelNorm = jkSaber_rotateVec;
 
 			// Added: add a small rotation based on pitch
