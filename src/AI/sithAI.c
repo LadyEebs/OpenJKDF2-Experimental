@@ -410,6 +410,9 @@ void sithAI_SetActorFireTarget(sithActor *actor, int a2, intptr_t actorFlags)
     uint32_t v7; // ebx
     int old_flags; // [esp+14h] [ebp+4h]
 
+	if (!actor) // Added: prevent nullptr deref (mostly happens with ragdolls but just in case)
+		return;
+
     for ( ; actor->pAIClass; a2 = SITHAI_MODE_UNK100 )
     {
         if ( !actor->thing )
