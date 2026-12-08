@@ -139,6 +139,11 @@ static inline uint8_t stdMath_ClampU8(uint8_t val, uint8_t valMin, uint8_t valMa
     return val;
 }
 
+static inline flex_t stdMath_SmoothStep(flex_t edge0, flex_t edge1, flex_t v)
+{
+	flex_t t = stdMath_Saturate((v - edge0) / (edge1 - edge0));
+	return t * t * (3.0f - 2.0f * t);
+}
 #define stdMath_Min(a,b) ((a)<(b)?(a):(b))
 #define stdMath_Max(a,b) ((a)>(b)?(a):(b))
 
