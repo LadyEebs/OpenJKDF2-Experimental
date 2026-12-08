@@ -27,7 +27,7 @@ void rdPuppet_ReleaseTrack(rdPuppet* puppet, int trackNum, flex_t fadeTime)
 		pTrack->callback(puppet->rdthing->parentSithThing, trackNum, 0);
 	pTrack->callback = NULL;
 
-	pTrack->status &= ~0x100;
+	pTrack->status &= ~RDPUPPET_TRACK_FADEOUT_KEEP;
 
 	// already invisible, just drop it
 	if (pTrack->playSpeed <= 0.0f)
@@ -290,11 +290,11 @@ void rdPuppet_SetTrackNoise(rdPuppet *puppet, int trackNum, flex_t noise)
 {
     if ( noise != 0.0f )
     {
-        puppet->tracks[trackNum].status |= 0x1000;
+        puppet->tracks[trackNum].status |= RDPUPPET_TRACK_NOISE;
     }
     else
     {
-        puppet->tracks[trackNum].status &= ~0x1000;
+        puppet->tracks[trackNum].status &= ~RDPUPPET_TRACK_NOISE;
     }
     puppet->tracks[trackNum].field_120 = noise;
 }
@@ -476,7 +476,7 @@ void rdPuppet_BuildJointMatrices(rdThing *thing, rdMatrix34 *matrix)
             }
             
             v18 = (v17->type & nodeIter->type) ? trackIter->highPri : trackIter->lowPri;
-            if (!(trackIter->status & 2)) {
+            if (!(trackIter->status & RDPUPPET_TRACK_PLAYING)) {
                 continue;
             }
             
@@ -647,23 +647,23 @@ int rdPuppet_UpdateTracks(rdPuppet *puppet, flex_t deltaSeconds)
             continue;
 
         ++v13;
-        if (track->status & 0x200) continue; // MOTS added
+		if (track->status & RDPUPPET_TRACK_MOTS_SKIP) continue; // MOTS added
 
-        if ( (track->status & 0x10) == 0 )
+		if ( (track->status & RDPUPPET_TRACK_PAUSED) == 0 )
         {
             rdPuppet_AdvanceTrack(puppet, v2, track->speed * deltaSeconds);
         }
 
-        if (track->status & 4)
+        if (track->status & RDPUPPET_TRACK_FADEIN)
         {
             track->playSpeed += track->fadeSpeed * deltaSeconds;
             if ( track->playSpeed >= 1.0 ) // verified
             {
                 track->playSpeed = 1.0;
-                track->status &= ~0x4;
+                track->status &= ~RDPUPPET_TRACK_FADEIN;
             }
         }
-        else if (track->status & 8)
+        else if (track->status & RDPUPPET_TRACK_FADEOUT)
         {
             track->playSpeed -= track->fadeSpeed * deltaSeconds;
             
@@ -672,10 +672,10 @@ int rdPuppet_UpdateTracks(rdPuppet *puppet, flex_t deltaSeconds)
             
             if ( track->playSpeed <= 0.0 ) // verified
             {
-                if ( (track->status & 0x100) != 0 )
+                if ( (track->status & RDPUPPET_TRACK_FADEOUT_KEEP) != 0 )
                 {
-                    track->status &= ~0x8u;
-                    track->status |= 0x10;
+                    track->status &= ~RDPUPPET_TRACK_FADEOUT;
+                    track->status |= RDPUPPET_TRACK_PAUSED;
                 }
                 else
                 {
@@ -716,7 +716,7 @@ int rdPuppet_AddTrack(rdPuppet *puppet, rdKeyframe *keyframe, int lowPri, int hi
 		for (int i = 0; i < RDPUPPET_MAX_TRACKS; i++)
 		{
 			rdPuppetTrack* pTrack = &puppet->tracks[i];
-			if (!(pTrack->status & 8) || (pTrack->status & 0x140))
+			if (!(pTrack->status & RDPUPPET_TRACK_FADEOUT) || (pTrack->status & (RDPUPPET_TRACK_HOLD_AT_END | RDPUPPET_TRACK_FADEOUT_KEEP)))
 				continue;
 
 			if (pTrack->playSpeed < bestWeight)
@@ -732,7 +732,7 @@ int rdPuppet_AddTrack(rdPuppet *puppet, rdKeyframe *keyframe, int lowPri, int hi
 		newTrackIdx = bestIdx;
 #else
         newTrackIdx = 0;
-        while ( (v4->status & 8) == 0 || (v4->status & 0x140) != 0 )
+        while ( (v4->status & RDPUPPET_TRACK_FADEOUT) == 0 || (v4->status & (RDPUPPET_TRACK_HOLD_AT_END | RDPUPPET_TRACK_FADEOUT_KEEP)) != 0 )
         {
             ++newTrackIdx;
             ++v4;
@@ -757,14 +757,14 @@ int rdPuppet_AddTrack(rdPuppet *puppet, rdKeyframe *keyframe, int lowPri, int hi
     newTrack->keyframe = keyframe;
     newTrack->highPri = highPri;
     newTrack->lowPri = lowPri;
-    newTrack->status |= 1;
+    newTrack->status |= RDPUPPET_TRACK_IN_USE;
     newTrack->playSpeed = 0.0;
     
     rdPuppet_ClearTrackNodes(puppet, newTrackIdx);
     result = newTrackIdx;
     newTrack->field_120 = 0.0;
     newTrack->field_124 = 0.0;
-    newTrack->status = 3;
+    newTrack->status = RDPUPPET_TRACK_IN_USE | RDPUPPET_TRACK_PLAYING;
     return result;
 }
 
@@ -775,7 +775,7 @@ void rdPuppet_SetCallback(rdPuppet *a1, int trackNum, rdPuppetTrackCallback_t ca
 
 int rdPuppet_FadeInTrack(rdPuppet *puppet, int trackNum, flex_t speed)
 {
-    puppet->tracks[trackNum].status = puppet->tracks[trackNum].status & ~8u | 6;
+    puppet->tracks[trackNum].status = puppet->tracks[trackNum].status & ~RDPUPPET_TRACK_FADEOUT | (RDPUPPET_TRACK_PLAYING | RDPUPPET_TRACK_FADEIN);
     if ( speed <= 0.0 )
     {
         puppet->tracks[trackNum].fadeSpeed = 1.0;
@@ -814,23 +814,23 @@ void rdPuppet_AdvanceTrack(rdPuppet *puppet, int trackNum, flex_t a3)
 
     if ( v22 >= v6 )
     {
-        if (v5->status & 0x20)
+        if (v5->status & RDPUPPET_TRACK_REMOVE_AT_END)
         {
             puppet->tracks[trackNum].field_120 = v6;
             v20 = 1;
         }
-        else if (v5->status & 0x40)
+        else if (v5->status & RDPUPPET_TRACK_HOLD_AT_END)
         {
             puppet->tracks[trackNum].field_120 = v6;
-            v5->status |= 0x10;
+            v5->status |= RDPUPPET_TRACK_PAUSED;
         }
-        else if ( v5->status & 0x80 )
+        else if ( v5->status & RDPUPPET_TRACK_FADE_AT_END )
         {
             puppet->tracks[trackNum].fadeSpeed = 4.0;
             puppet->tracks[trackNum].field_120 = v6;
-            v5->status &= ~0x4;
-            v5->status |= 0x8;
-            v5->status |= 0x10;
+            v5->status &= ~RDPUPPET_TRACK_FADEIN;
+            v5->status |= RDPUPPET_TRACK_FADEOUT;
+            v5->status |= RDPUPPET_TRACK_PAUSED;
         }
         else
         {
@@ -895,7 +895,7 @@ void rdPuppet_AdvanceTrack(rdPuppet *puppet, int trackNum, flex_t a3)
 
 int rdPuppet_FadeOutTrack(rdPuppet *puppet, int trackNum, flex_t speed)
 {
-    puppet->tracks[trackNum].status = puppet->tracks[trackNum].status & ~4u | 8;
+    puppet->tracks[trackNum].status = puppet->tracks[trackNum].status & ~RDPUPPET_TRACK_FADEIN | RDPUPPET_TRACK_FADEOUT;
     if ( speed <= 0.0 )
     {
         puppet->tracks[trackNum].fadeSpeed = 1.0;
@@ -924,7 +924,7 @@ int rdPuppet_PlayTrack(rdPuppet *puppet, int trackNum)
     rdPuppetTrack *v2; // eax
 
     v2 = &puppet->tracks[trackNum];
-    v2->status = v2->status & ~0x10u | 2;
+    v2->status = v2->status & ~RDPUPPET_TRACK_PAUSED | RDPUPPET_TRACK_PLAYING;
     v2->playSpeed = 1.0;
     return 1;
 }
@@ -939,7 +939,7 @@ void rdPuppet_unk(rdPuppet *puppet, int trackNum)
 
     v2->field_120 = 0.0;
     v2->field_124 = 0.0;
-    v2->status = 3;
+    v2->status = RDPUPPET_TRACK_IN_USE | RDPUPPET_TRACK_PLAYING;
 }
 
 int rdPuppet_RemoveTrack(rdPuppet *puppet, rdThing *rdthing)

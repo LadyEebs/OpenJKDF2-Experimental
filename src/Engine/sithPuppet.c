@@ -860,7 +860,7 @@ int sithPuppet_StartKey(rdPuppet *puppet, rdKeyframe *keyframe, int a3, int a4, 
     signed int result; // eax
 
     v6 = 1;
-    if ( (a5 & 8) != 0 )
+	if ( (a5 & SITHANIMCLASS_ENTRY_REUSE) != 0 )
     {
         trackNum = 0;
         while ( puppet->tracks[trackNum].keyframe != keyframe )
@@ -887,21 +887,21 @@ LABEL_8:
         rdPuppet_SetCallback(puppet, trackNum, callback);
     else
         rdPuppet_SetCallback(puppet, trackNum, sithPuppet_DefaultCallback);
-    if ( (a5 & 2) != 0 )
+	if ( (a5 & SITHANIMCLASS_ENTRY_REMOVE_AT_END) != 0 )
     {
-        rdPuppet_SetStatus(puppet, trackNum, 0x20);
+		rdPuppet_SetStatus(puppet, trackNum, RDPUPPET_TRACK_REMOVE_AT_END);
     }
-    else if ( (a5 & 0x20) != 0 )
+	else if ( (a5 & SITHANIMCLASS_ENTRY_FADE_AT_END) != 0 )
     {
-        rdPuppet_SetStatus(puppet, trackNum, 0x80);
+		rdPuppet_SetStatus(puppet, trackNum, RDPUPPET_TRACK_FADE_AT_END);
     }
-    else if ( (a5 & 4) != 0 )
+	else if ( (a5 & SITHANIMCLASS_ENTRY_HOLD_AT_END) != 0 )
     {
-        rdPuppet_SetStatus(puppet, trackNum, 0x40);
+		rdPuppet_SetStatus(puppet, trackNum, RDPUPPET_TRACK_HOLD_AT_END);
     }
-    if ( (a5 & 1) != 0 )
+	if ( (a5 & SITHANIMCLASS_ENTRY_VELOCITY) != 0 )
         rdPuppet_SetTrackSpeed(puppet, trackNum, 0.0);
-    if ( (a5 & 0x10) != 0 )
+	if ( (a5 & SITHANIMCLASS_ENTRY_NO_FADE) != 0 )
         rdPuppet_PlayTrack(puppet, trackNum);
     else
         rdPuppet_FadeInTrack(puppet, trackNum, 0.1);
@@ -959,7 +959,7 @@ void sithPuppet_Tick(sithThing *thing, flex_t deltaSeconds)
 			v5 = v4->playingAnim;
 			if ( v5 )
 			{
-				if ( (v5->flags & 1) != 0 )
+				if ( (v5->flags & SITHANIMCLASS_ENTRY_VELOCITY) != 0 )
 				{
 					v6 = v4->otherTrack;
 					if ( v6 >= 0 )
@@ -1598,7 +1598,7 @@ void sithPuppet_advanceidk(sithThing *pThing, flex_t a2)
     v5 = puppet->playingAnim;
     if ( v5 )
     {
-        if ( (v5->flags & 1) != 0 )
+		if ( (v5->flags & SITHANIMCLASS_ENTRY_VELOCITY) != 0 )
         {
             v6 = puppet->otherTrack;
             if ( v6 >= 0 )
