@@ -99,7 +99,8 @@ ALWAYS_INLINE static inline flex_t stdMath_Fabs(flex_t val)
 
 static inline flex_t stdMath_Lerp(flex_t x, flex_t y, flex_t f)
 {
-	return x + (y - x) * f;
+	//return x + (y - x) * f;
+	return (1.0f - f) * x + f * y; // this is more numerically stable/accurate around 0.0 and 1.0
 }
 
 static inline flex_t stdMath_Fmod(flex_t a, flex_t b) {
