@@ -374,8 +374,10 @@ static void sithPuppet_LookIK(rdThing* pRdThing)
 
 static void sithPuppet_PostBuild(rdThing* pRdThing)
 {
+#ifdef ANIM_BLEND_V2
 	if (!jkPlayer_smoothAnims)
 		return;
+#endif
 
 	sithPuppet_FootIK(pRdThing);
 	sithPuppet_LookIK(pRdThing);
