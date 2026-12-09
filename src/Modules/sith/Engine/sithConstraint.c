@@ -383,7 +383,10 @@ void sithConstraint_ApplyImpulses(sithThing* pThing)
 
 int sithConstraint_SatisfyConstraint(sithConstraint* c, flex_t deltaSeconds)
 {
-	if (stdMath_Fabs(c->result.C) < 0.0001f)
+	if (c->flags & SITH_CONSTRAINT_DISABLED)
+		return 0;
+
+	if (stdMath_Fabs(c->result.C) < 0.0001f || c->effectiveMass <= 0.0f)
 		return 0;
 
 	sithThing* bodyA = c->targetThing;
@@ -395,8 +398,6 @@ int sithConstraint_SatisfyConstraint(sithConstraint* c, flex_t deltaSeconds)
 		rdVector_Dot3(&c->result.JvB, &bodyB->physicsParams.vel) +
 		rdVector_Dot3(&c->result.JrB, &bodyB->physicsParams.rotVel);
 	Jv = stdMath_ClipPrecision(Jv);
-	if (stdMath_Fabs(Jv) < 0.0001f)
-		return 0;
 
 	// Compute corrective impulse
 	flex_t deltaLambda = (c->result.C - Jv) * c->effectiveMass;
