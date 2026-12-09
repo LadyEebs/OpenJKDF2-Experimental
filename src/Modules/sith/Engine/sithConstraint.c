@@ -421,6 +421,14 @@ int sithConstraint_SatisfyConstraint(sithConstraint* c, flex_t deltaSeconds)
 	rdVector_Scale3(&c->result.linearImpulseB, &c->result.JvB, deltaLambda / c->constrainedThing->physicsParams.mass);
 	rdVector_Scale3(&c->result.angularImpulseB, &c->result.JrB, deltaLambda / c->constrainedThing->physicsParams.inertia);
 
+#if !USE_JOBS
+	// Apply the impulse immediately so that the next constraints can use the updated velocities
+	rdVector_Add3Acc(&bodyA->physicsParams.vel, &c->result.linearImpulseA);
+	rdVector_Add3Acc(&bodyA->physicsParams.rotVel, &c->result.angularImpulseA);
+	rdVector_Add3Acc(&bodyB->physicsParams.vel, &c->result.linearImpulseB);
+	rdVector_Add3Acc(&bodyB->physicsParams.rotVel, &c->result.angularImpulseB);
+#endif
+
 	return 1;
 }
 
@@ -451,8 +459,8 @@ void sithConstraint_SatisfyConstraints(sithThing* thing, int iterations, flex_t 
 		}
 #if USE_JOBS
 		stdJob_Wait();
-#endif
 		sithConstraint_ApplyImpulses(thing);
+#endif
 	}
 }
 
