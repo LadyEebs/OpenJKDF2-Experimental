@@ -18,8 +18,9 @@ General:
 - HD animated menu with music
 
 Physics/Animation:
-- Ragdolls and physics constraint
-- Named joints for puppet files with extended syntax to make editing easier
+- Ragdolls and physics constraints and a new .rag character definition format
+- Foot and look IK
+- Upgraded animation system with smooth locomotion
 
 Mutliplayer:
 - Steam integration
