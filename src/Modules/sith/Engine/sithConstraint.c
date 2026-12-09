@@ -156,7 +156,7 @@ flex_t sithConstraint_ComputeEffectiveMass(sithConstraint* constraint)
 		+ rdVector_Dot3(&constraint->result.JvB, &constraint->result.JvB) / constraint->constrainedThing->physicsParams.mass
 		+ rdVector_Dot3(&constraint->result.JrA, &constraint->result.JrA) / constraint->targetThing->physicsParams.inertia
 		+ rdVector_Dot3(&constraint->result.JrB, &constraint->result.JrB) / constraint->constrainedThing->physicsParams.inertia;
-	return (effectiveMass > 0.0001f) ? (1.0f / effectiveMass) : 0.0001f;
+	return (effectiveMass > 0.0001f) ? (1.0f / effectiveMass) : 0.0f;
 }
 
 static void sithConstraint_SolveBallSocketConstraint(/*sithBallSocketConstraint*/sithConstraint* pConstraint, flex_t deltaSeconds)
