@@ -15,12 +15,6 @@
 
 #ifdef PUPPET_PHYSICS
 
-#ifdef JOB_SYSTEM
-#define USE_JOBS 0 // not faster atm
-#else
-#define USE_JOBS 0
-#endif
-
 #define CONSTRAINT_VEL_LIMIT 50.0f
 
 extern flex_t jkPlayer_puppetAngBias;
@@ -421,24 +415,14 @@ int sithConstraint_SatisfyConstraint(sithConstraint* c, flex_t deltaSeconds)
 	rdVector_Scale3(&c->result.linearImpulseB, &c->result.JvB, deltaLambda / c->constrainedThing->physicsParams.mass);
 	rdVector_Scale3(&c->result.angularImpulseB, &c->result.JrB, deltaLambda / c->constrainedThing->physicsParams.inertia);
 
-#if !USE_JOBS
 	// Apply the impulse immediately so that the next constraints can use the updated velocities
 	rdVector_Add3Acc(&bodyA->physicsParams.vel, &c->result.linearImpulseA);
 	rdVector_Add3Acc(&bodyA->physicsParams.rotVel, &c->result.angularImpulseA);
 	rdVector_Add3Acc(&bodyB->physicsParams.vel, &c->result.linearImpulseB);
 	rdVector_Add3Acc(&bodyB->physicsParams.rotVel, &c->result.angularImpulseB);
-#endif
 
 	return 1;
 }
-
-#if USE_JOBS
-void sithConstraint_SatisfyConstraintJob(void* arg)
-{
-	sithConstraint* c = (sithConstraint*)arg;
-	sithConstraint_SatisfyConstraint(c, sithTime_deltaSeconds);
-}
-#endif
 
 // Projected Gauss-Seidel
 void sithConstraint_SatisfyConstraints(sithThing* thing, int iterations, flex_t deltaSeconds)
@@ -451,16 +435,8 @@ void sithConstraint_SatisfyConstraints(sithThing* thing, int iterations, flex_t 
 		for (int i = 0; i < thing->numConstraints; ++i)
 		{
 			sithConstraint* c = &thing->constraints[i];
-#if USE_JOBS
-			stdJob_Execute(sithConstraint_SatisfyConstraintJob, c);
-#else
 			sithConstraint_SatisfyConstraint(c, deltaSeconds);
-#endif
 		}
-#if USE_JOBS
-		stdJob_Wait();
-		sithConstraint_ApplyImpulses(thing);
-#endif
 	}
 }
 
@@ -521,14 +497,6 @@ void sithConstraint_SolveConstraint(sithConstraint* pConstraint, flex_t deltaSec
 	pConstraint->effectiveMass = sithConstraint_ComputeEffectiveMass(pConstraint);
 }
 
-#if USE_JOBS
-void sithConstraint_SolveConstraintJob(void* arg)
-{
-	sithConstraint* pConstraint = (sithConstraint*)arg;
-	sithConstraint_SolveConstraint(pConstraint, sithTime_deltaSeconds);
-}
-#endif
-
 void sithConstraint_TickConstraints(sithThing* pThing, flex_t deltaSeconds)
 {
 	if (pThing->physicsParams.physflags & SITH_PF_RESTING)
@@ -542,16 +510,8 @@ void sithConstraint_TickConstraints(sithThing* pThing, flex_t deltaSeconds)
 	for (int i = 0; i < pThing->numConstraints; ++i)
 	{
 		sithConstraint* pConstraint = &pThing->constraints[i];
-#if USE_JOBS
-		stdJob_Execute(sithConstraint_SolveConstraintJob, pConstraint);
-#else
 		sithConstraint_SolveConstraint(pConstraint, deltaSeconds);
-#endif
 	}
-
-#if USE_JOBS
-	stdJob_Wait();
-#endif
 
 	int iterations = 5; // 5 iterations by default
 	if (pThing->type == SITH_THING_PLAYER)
