@@ -223,16 +223,20 @@ static void sithConstraint_SolveConeConstraint(/*sithConeLimitConstraint*/sithCo
 	rdMatrix_TransformVector34(&thingAxis, &pConstraint->coneLimit.jointAxis, &bodyB->lookOrientation);
 	rdVector_Normalize3Acc(&thingAxis);
 	
-	rdVector3 relativeAxis;
-	//rdVector_Cross3(&relativeAxis, &coneAxis, &thingAxis);
-	rdVector_Cross3(&relativeAxis, &thingAxis, &coneAxis);
-	rdVector_Normalize3Acc(&relativeAxis);
-
 	flex_t dotProduct = rdVector_Dot3(&coneAxis, &thingAxis);
 	if (dotProduct >= pConstraint->coneLimit.coneAngleCos)
 	{
 		pResult->C = 0.0f;
 		return;
+	}
+
+	rdVector3 crossAxis, relativeAxis;
+	//rdVector_Cross3(&relativeAxis, &coneAxis, &thingAxis);
+	rdVector_Cross3(&crossAxis, &thingAxis, &coneAxis);
+	if (rdVector_Normalize3(&relativeAxis, &crossAxis) < 1e-5f)
+	{
+		rdVector_Perpendicular3(&relativeAxis, &coneAxis);
+		rdVector_Normalize3Acc(&relativeAxis);
 	}
 
 	rdVector3 JwA = relativeAxis;
@@ -265,14 +269,19 @@ static void sithConstraint_SolveHingeConstraint(/*sithHingeLimitConstraint*/sith
 
 	// angle between the 2 axis
 	flex_t cosAngle = rdVector_Dot3(&hingeAxisA, &hingeAxisB);
+
+	// perpendicular vector for angle-axis correction
+	rdVector3 crossAxis, rotationAxis;
+	rdVector_Cross3(&crossAxis, &hingeAxisA, &hingeAxisB);
+	if (rdVector_Normalize3(&rotationAxis, &crossAxis) < 1e-5f)
+	{
+		pResult->C = 0.0f;
+		return;
+	}
+
 	pResult->C = 1.0f - cosAngle;
 	pResult->C = (jkPlayer_puppetAngBias / deltaSeconds) * pResult->C;
 	pResult->C = stdMath_Clamp(pResult->C, -CONSTRAINT_VEL_LIMIT, CONSTRAINT_VEL_LIMIT);
-
-	// perpendicular vector for angle-axis correction
-	rdVector3 rotationAxis;
-	rdVector_Cross3(&rotationAxis, &hingeAxisA, &hingeAxisB);
-	rdVector_Normalize3Acc(&rotationAxis);
 
 	pResult->JrA = rotationAxis;
 	pResult->JrB = rotationAxis;
