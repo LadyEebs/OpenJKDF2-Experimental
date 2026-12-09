@@ -937,6 +937,7 @@ void sithRagdoll_ThingTick(sithThing* thing, flex_t deltaSeconds)
 		sithRagdoll_StartPhysics(thing, &thing->physicsParams.vel, deltaSeconds);
 
 	++sithRagdoll_activeRagdolls;
+	sithRagdoll_ValidateConstraints(thing);
 	sithRagdoll_UpdateJoints(thing, deltaSeconds);
 	sithRagdoll_UpdateJointMatrices(thing);
 	sithRagdoll_UpdatePhysicsParent(thing);
