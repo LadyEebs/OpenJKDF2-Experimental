@@ -490,7 +490,8 @@ void sithConstraint_SolveConstraint(sithConstraint* pConstraint, flex_t deltaSec
 	if (pConstraint->flags & SITH_CONSTRAINT_DISABLED)
 		return;
 
-	pConstraint->lambda *= 0.9f;
+	//pConstraint->lambda *= 0.9f; 
+	pConstraint->lambda = 0.0f;
 	switch (pConstraint->type)
 	{
 	case SITH_CONSTRAINT_BALLSOCKET:
