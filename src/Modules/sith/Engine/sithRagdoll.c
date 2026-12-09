@@ -536,6 +536,7 @@ void sithRagdoll_SetupJointThing(sithThing* pThing, sithThing* pJointThing, sith
 
 		// todo: it would probably be better to simply attach the root
 		// and constrain the hip as a fixed joint and let everything else follow
+		if (pBodyPart == &pThing->animclass->ragdoll->bodypart[pThing->animclass->ragdoll->root < 0 ? 0 : pThing->animclass->ragdoll->root])
 		pJointThing->physicsParams.physflags |= SITH_PF_FLOORSTICK;
 
 		// todo: do we want to propagate fly flags?
